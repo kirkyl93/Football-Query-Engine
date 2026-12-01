@@ -34,6 +34,7 @@
     --color-highlight: #ffbf00;
 
     /* Type */
+    --font-size-heading-compact: 18px;
     --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto",
         "Oxygen", "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans",
         "Helvetica Neue", sans-serif;

@@ -11,9 +11,14 @@
     font-family: var(--font-sans);
 }
 
+.gamesTitle,
+.gameIntro h2,
+.quizTitle {
+    font-size: var(--font-size-heading-compact);
+}
+
 .gamesTitle {
     margin: 0 0 22px;
-    font-size: 23px;
     line-height: 1.2;
     font-weight: 700;
     letter-spacing: -.025em;
@@ -41,7 +46,6 @@
 
 .gameIntro h2 {
     margin: 0 0 8px;
-    font-size: 21px;
     line-height: 1.25;
     font-weight: 650;
     letter-spacing: -.02em;
@@ -483,7 +487,6 @@
 
 .quizTitle {
     margin: 0;
-    font-size: 18px;
     line-height: 1.4;
     font-weight: 650;
     letter-spacing: -.015em;
