@@ -4,6 +4,23 @@ import {Player, PlayerAppearance} from "../types/Player";
 import {API_BASE_URL} from "../config";
 import styles from './PlayerSearchBar.module.css'
 
+const PAGE_SIZE = 10;
+
+interface SearchResults {
+    query: string;
+    players: Player[];
+    nextPage: number | null;
+}
+
+async function fetchPlayers(query: string, page: number, signal: AbortSignal): Promise<Player[]> {
+    const params = new URLSearchParams({search_name: query, page: String(page), limit: String(PAGE_SIZE)});
+    const response = await fetch(`${API_BASE_URL}/players?${params}`, {signal});
+    if (!response.ok) {
+        throw new Error(`Player search failed (${response.status})`);
+    }
+    return response.json();
+}
+
 interface PlayerSearchBarProps {
     placeHolderText: string;
     linkToPlayer: boolean;
@@ -18,19 +35,24 @@ interface PlayerSearchBarProps {
 
 const PlayerSearchBar: React.FC<PlayerSearchBarProps> = ({ placeHolderText, linkToPlayer, onSelectPlayer, onSelectPlayerId, selectionName = "last", disabled, inputId, onDismiss, variant }) => {
     const [searchTerm, setSearchTerm] = React.useState('');
-    const [suggestions, setSuggestions] = useState<Player[]>([]);
-    const [isDropdownVisible, setIsDropdownVisible] = useState(false);
+    const [results, setResults] = useState<SearchResults>();
+    const [loadingMore, setLoadingMore] = useState(false);
+    const [loadMoreError, setLoadMoreError] = useState(false);
     const [highlightIndex, setHighlightIndex] = useState(-1);
+    const inputRef = useRef<HTMLInputElement>(null);
     const dropdownRef = useRef<HTMLFormElement>(null);
     const itemRefs = useRef<Array<HTMLLIElement | null>>([]);
+    const moreRequest = useRef<AbortController | null>(null);
     const navigate = useNavigate();
     const listId = React.useId();
+    const query = searchTerm.trim();
+    const currentResults = !disabled && results?.query === query ? results : undefined;
+    const suggestions = currentResults?.players ?? [];
 
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
             if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
                 setSearchTerm('');
-                setIsDropdownVisible(false);
             }
         };
 
@@ -45,7 +67,6 @@ const PlayerSearchBar: React.FC<PlayerSearchBarProps> = ({ placeHolderText, link
         const handleEscPress = (event: KeyboardEvent) => {
             if (dropdownRef.current && event.key === 'Escape') {
                 setSearchTerm('');
-                setIsDropdownVisible(false);
             }
         };
 
@@ -54,7 +75,7 @@ const PlayerSearchBar: React.FC<PlayerSearchBarProps> = ({ placeHolderText, link
         return () => {
             document.removeEventListener('keydown', handleEscPress);
         }
-    })
+    }, []);
 
     // Keep the highlighted option in view while arrowing through results.
     useEffect(() => {
@@ -64,29 +85,75 @@ const PlayerSearchBar: React.FC<PlayerSearchBarProps> = ({ placeHolderText, link
     }, [highlightIndex]);
 
     useEffect(() => {
-        const delayDebounceFn = setTimeout(() => {
-            if (searchTerm.trim().length > 1) {
-                fetchSuggestions(searchTerm);
-            } else {
-                setSuggestions([]);
-                setIsDropdownVisible(false);
+        setResults(undefined);
+        setLoadingMore(false);
+        setLoadMoreError(false);
+        setHighlightIndex(-1);
+        if (disabled || query.length < 2) {
+            return;
+        }
+
+        const controller = new AbortController();
+        const debounce = setTimeout(async () => {
+            try {
+                const players = await fetchPlayers(query, 0, controller.signal);
+                if (controller.signal.aborted) {
+                    return;
+                }
+                setResults({query, players, nextPage: players.length === PAGE_SIZE ? 1 : null});
+                // Preselect the top result so Enter immediately confirms it.
+                setHighlightIndex(players.length > 0 ? 0 : -1);
+            } catch (error) {
+                if (!controller.signal.aborted) {
+                    console.error('Error fetching player suggestions:', error);
+                }
             }
         }, 300);
 
-        return () => clearTimeout(delayDebounceFn);
-    }, [searchTerm]);
+        return () => {
+            clearTimeout(debounce);
+            controller.abort();
+            moreRequest.current?.abort();
+            moreRequest.current = null;
+        };
+    }, [query, disabled]);
 
-    const fetchSuggestions = async (query: string) => {
+    const loadMorePlayers = async () => {
+        if (!currentResults || currentResults.nextPage === null || moreRequest.current) {
+            return;
+        }
+
+        const {nextPage, players} = currentResults;
+        const controller = new AbortController();
+        moreRequest.current = controller;
+        setLoadingMore(true);
+        setLoadMoreError(false);
+        inputRef.current?.focus();
+
         try {
-            const response = await fetch(`${API_BASE_URL}/players?search_name=${searchTerm}&page=0&limit=10`);
-            const data = await response.json();
-            setSuggestions(data);
-            setIsDropdownVisible(true);
-            // Preselect the top result so Enter immediately confirms it.
-            setHighlightIndex(data.length > 0 ? 0 : -1);
-
+            const page = await fetchPlayers(query, nextPage, controller.signal);
+            if (controller.signal.aborted) {
+                return;
+            }
+            const seenIds = new Set(players.map(player => player.player_id));
+            const additionalPlayers = page.filter(player => !seenIds.has(player.player_id));
+            setResults({
+                query,
+                players: [...players, ...additionalPlayers],
+                nextPage: page.length === PAGE_SIZE ? nextPage + 1 : null,
+            });
+            if (additionalPlayers.length > 0) {
+                setHighlightIndex(players.length);
+            }
         } catch (error) {
-            console.error(`Error fetching suggestions: `, error);
+            if (!controller.signal.aborted) {
+                setLoadMoreError(true);
+            }
+        } finally {
+            if (moreRequest.current === controller) {
+                moreRequest.current = null;
+                setLoadingMore(false);
+            }
         }
     }
 
@@ -97,7 +164,6 @@ const PlayerSearchBar: React.FC<PlayerSearchBarProps> = ({ placeHolderText, link
 
     const handleSuggestionClick = async ({player_id: playerId, first_name, last_name}: Player) => {
         setSearchTerm('');
-        setIsDropdownVisible(false);
         setHighlightIndex(-1);
         onDismiss?.();
         if (linkToPlayer) {
@@ -117,7 +183,7 @@ const PlayerSearchBar: React.FC<PlayerSearchBarProps> = ({ placeHolderText, link
     };
 
     const highlightedSuggestion =
-        isDropdownVisible && suggestions.length > 0
+        suggestions.length > 0
             ? suggestions[Math.min(Math.max(highlightIndex, 0), suggestions.length - 1)]
             : undefined;
 
@@ -125,7 +191,7 @@ const PlayerSearchBar: React.FC<PlayerSearchBarProps> = ({ placeHolderText, link
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') {
             return;
         }
-        if (!isDropdownVisible || suggestions.length === 0) {
+        if (suggestions.length === 0) {
             return;
         }
         e.preventDefault();
@@ -150,6 +216,7 @@ const PlayerSearchBar: React.FC<PlayerSearchBarProps> = ({ placeHolderText, link
             onSubmit={(event) => event.preventDefault()}
         >
             <input
+                ref={inputRef}
                 type="text"
                 id={inputId}
                 placeholder={placeHolderText}
@@ -161,7 +228,7 @@ const PlayerSearchBar: React.FC<PlayerSearchBarProps> = ({ placeHolderText, link
                 autoComplete="off"
                 role="combobox"
                 aria-autocomplete="list"
-                aria-expanded={isDropdownVisible && suggestions.length > 0}
+                aria-expanded={suggestions.length > 0}
                 aria-controls={listId}
                 aria-activedescendant={highlightedSuggestion ? `${listId}-option-${highlightedSuggestion.player_id}` : undefined}
             />
@@ -171,31 +238,40 @@ const PlayerSearchBar: React.FC<PlayerSearchBarProps> = ({ placeHolderText, link
                 <path d="m16 16 4 4"/>
             </svg>}
 
-            {isDropdownVisible && suggestions.length > 0 && (
-                <ul id={listId} role="listbox" className={styles['header-suggestions-dropdown']}>
-                    {suggestions.map((suggestion, index) => (
-                        <li
-                            key={suggestion.player_id}
-                            id={`${listId}-option-${suggestion.player_id}`}
-                            role="option"
-                            aria-selected={highlightedSuggestion?.player_id === suggestion.player_id}
-                            className={`${styles['header-suggestion-item']} ${highlightedSuggestion?.player_id === suggestion.player_id ? styles['highlighted'] : ''}`}
-                            onClick={() => handleSuggestionClick(suggestion)}
-                            onMouseEnter={() => setHighlightIndex(index)}
-                            ref={(element) => {
-                                itemRefs.current[index] = element;
-                            }}
-                        >
-                            <span style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    width: '100%'
-                                }}>
-                                {renderPlayerContent(suggestion)}
-                            </span>
-                        </li>
-                    ))}
-                </ul>
+            {suggestions.length > 0 && (
+                <div className={styles['header-suggestions-dropdown']} data-player-suggestions>
+                    <ul id={listId} role="listbox" className={styles.suggestionsList}>
+                        {suggestions.map((suggestion, index) => (
+                            <li
+                                key={suggestion.player_id}
+                                id={`${listId}-option-${suggestion.player_id}`}
+                                role="option"
+                                aria-selected={highlightedSuggestion?.player_id === suggestion.player_id}
+                                className={`${styles['header-suggestion-item']} ${highlightedSuggestion?.player_id === suggestion.player_id ? styles['highlighted'] : ''}`}
+                                onClick={() => handleSuggestionClick(suggestion)}
+                                onMouseEnter={() => setHighlightIndex(index)}
+                                ref={(element) => {
+                                    itemRefs.current[index] = element;
+                                }}
+                            >
+                                <span style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        width: '100%'
+                                    }}>
+                                    {renderPlayerContent(suggestion)}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                    {currentResults?.nextPage != null && (
+                        <button type="button" className={styles.showMore} aria-controls={listId}
+                            onClick={() => void loadMorePlayers()} disabled={loadingMore}>
+                            {loadingMore ? 'Loading players…' : 'Show more players'}
+                        </button>
+                    )}
+                    {loadMoreError && <p className={styles.loadMoreError} role="status">Could not load more players.</p>}
+                </div>
             )}
         </form>
     );
