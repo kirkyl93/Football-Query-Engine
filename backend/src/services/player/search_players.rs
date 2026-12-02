@@ -23,7 +23,7 @@ pub async fn get_players(
     add_player_name_to_query(&mut query, params.search_name_or_empty());
 
     query
-        .push(" ORDER BY highest_market_value_in_eur DESC NULLS LAST, name")
+        .push(" ORDER BY highest_market_value_in_eur DESC NULLS LAST, name, player_id")
         .add_limit_and_offset(limit, page);
 
     db_list_result(
