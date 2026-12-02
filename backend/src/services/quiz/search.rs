@@ -1,6 +1,8 @@
 use super::{QuizError, QuizResult, play::HintKind};
 use crate::services::player::{
-    models::{ProcessedSearchParams, SearchParams, SortOption, StatScope, StatThresholds},
+    models::{
+        Pagination, ProcessedSearchParams, SearchParams, SortOption, StatScope, StatThresholds,
+    },
     search_by_count::construct_number_of_games_or_seasons_query_from_params,
     search_by_game, search_by_season_or_across_seasons,
     sql_models::{PlayerGameSearchResult, PlayerNumberOfGamesOrSeasonsResult, PlayerSearchResult},
@@ -31,11 +33,12 @@ pub(super) async fn players(
     pool: &PgPool,
     endpoint: &str,
     query: &str,
+    result_limit: Option<i32>,
 ) -> QuizResult<Vec<PlayerRows>> {
     let parsed: SearchParams = serde_urlencoded::from_str(query)
         .map_err(|_| QuizError(StatusCode::BAD_REQUEST, "Invalid search filters."))?;
     let mut params = parsed.to_processed();
-    params.pagination = None;
+    params.pagination = result_limit.map(|limit| Pagination { page: 0, limit });
     group(result_rows(pool, endpoint, params).await?)
 }
 
@@ -464,23 +467,23 @@ mod tests {
     }
 
     #[test]
-    fn quiz_search_queries_can_read_all_results() {
-        let mut params = SearchParams::default().to_processed();
-        let paginated =
-            search_by_season_or_across_seasons::construct_query_from_params(params.clone());
-        assert!(paginated.sql().as_str().contains("\nLIMIT "));
-
-        params.pagination = None;
-        let totals =
-            search_by_season_or_across_seasons::construct_query_from_params(params.clone());
-        params.scope = StatScope::Game;
-        let games = search_by_game::construct_query_from_params(params.clone());
-        params.scope = StatScope::Overall;
-        params.sort = SortOption::NumberOfGamesWith;
-        let counts = construct_number_of_games_or_seasons_query_from_params(params);
-        for query in [totals, games, counts] {
-            assert!(!query.sql().as_str().contains("\nLIMIT "));
-            assert!(!query.sql().as_str().contains("\nOFFSET "));
+    fn quiz_search_queries_support_optional_pagination() {
+        for pagination in [None, Some(Pagination { page: 0, limit: 2 })] {
+            let mut params = SearchParams::default().to_processed();
+            params.pagination = pagination;
+            let totals =
+                search_by_season_or_across_seasons::construct_query_from_params(params.clone());
+            params.scope = StatScope::Game;
+            let games = search_by_game::construct_query_from_params(params.clone());
+            params.scope = StatScope::Overall;
+            params.sort = SortOption::NumberOfSeasonsWith;
+            let counts = construct_number_of_games_or_seasons_query_from_params(params);
+            for query in [totals, games, counts] {
+                let sql = query.sql();
+                let sql = sql.as_str();
+                assert_eq!(sql.contains("\nLIMIT "), pagination.is_some());
+                assert_eq!(sql.contains("\nOFFSET "), pagination.is_some());
+            }
         }
     }
 
