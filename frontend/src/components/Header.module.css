@@ -97,7 +97,7 @@
     box-shadow: 0 0 0 2px rgba(0, 86, 179, 0.2);
 }
 
-.search-dropdown ul {
+.search-dropdown [data-player-suggestions] {
     left: 0;
     right: 0;
     width: auto;
