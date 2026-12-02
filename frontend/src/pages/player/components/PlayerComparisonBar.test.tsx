@@ -76,7 +76,7 @@ describe('PlayerComparisonBar', () => {
 
     it('selects a player by id without fetching games itself', async () => {
         vi.useFakeTimers();
-        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({json: async () => [player]}));
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([player])));
         const onSelectPlayerId = vi.fn();
         renderBar({onSelectPlayerId});
 
