@@ -36,7 +36,7 @@ afterEach(() => {
 describe('PlayerSearchBar', () => {
     it('renders the input and fetches nothing for short queries', async () => {
         vi.useFakeTimers();
-        const fetchMock = vi.fn().mockResolvedValue({json: async () => []});
+        const fetchMock = vi.fn().mockResolvedValue({ok: true, json: async () => []});
         vi.stubGlobal('fetch', fetchMock);
         renderSearchBar();
 
@@ -51,7 +51,7 @@ describe('PlayerSearchBar', () => {
 
     it('shows suggestions with player links after debounce', async () => {
         vi.useFakeTimers();
-        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({json: async () => [player]}));
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok: true, json: async () => [player]}));
         renderSearchBar();
 
         fireEvent.change(screen.getByPlaceholderText('Search for a player...'), {
@@ -63,14 +63,51 @@ describe('PlayerSearchBar', () => {
 
         expect(screen.getByText('Harry Kane')).toBeInTheDocument();
         expect(screen.getByText('Harry Kane').closest('li')).toBeInTheDocument();
+        expect(screen.queryByRole('button', {name: 'Show more players'})).not.toBeInTheDocument();
+    });
+
+    it('appends the next page and lets the user select a player beyond the first ten', async () => {
+        const firstPage = Array.from({length: 10}, (_, index) => ({
+            ...player, player_id: index + 1, first_name: 'Fabio', last_name: `Match ${index + 1}`,
+        }));
+        const fabio = {...player, player_id: 11, first_name: 'Fábio', last_name: 'da Silva'};
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(Response.json(firstPage))
+            .mockResolvedValueOnce(Response.json([fabio]));
+        vi.useFakeTimers();
+        vi.stubGlobal('fetch', fetchMock);
+        const onSelectPlayerId = vi.fn();
+        renderSearchBar({linkToPlayer: false, onSelectPlayerId});
+        const input = screen.getByRole('combobox');
+
+        fireEvent.change(input, {target: {value: 'Fabio'}});
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(300);
+        });
+        expect(screen.getAllByRole('option')).toHaveLength(10);
+        expect(screen.queryByText('Fábio da Silva')).not.toBeInTheDocument();
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: 'Show more players'}));
+        });
+        expect(fetchMock).toHaveBeenNthCalledWith(2,
+            expect.stringContaining('/players?search_name=Fabio&page=1&limit=10'),
+            expect.objectContaining({signal: expect.any(AbortSignal)}));
+        expect(screen.getAllByRole('option')).toHaveLength(11);
+        expect(screen.queryByRole('button', {name: 'Show more players'})).not.toBeInTheDocument();
+        expect(input).toHaveFocus();
+        expect(screen.getByRole('option', {selected: true})).toHaveTextContent('Fábio da Silva');
+
+        fireEvent.keyDown(input, {key: 'Enter'});
+        expect(onSelectPlayerId).toHaveBeenCalledWith(11, 'da Silva');
     });
 
     it('calls onSelectPlayer with game data when not linking', async () => {
         vi.useFakeTimers();
         const games = [{game_number: 1}];
         const fetchMock = vi.fn()
-            .mockResolvedValueOnce({json: async () => [player]})
-            .mockResolvedValueOnce({json: async () => games});
+            .mockResolvedValueOnce({ok: true, json: async () => [player]})
+            .mockResolvedValueOnce({ok: true, json: async () => games});
         vi.stubGlobal('fetch', fetchMock);
         const onSelectPlayer = vi.fn();
         renderSearchBar({linkToPlayer: false, onSelectPlayer});
@@ -90,7 +127,7 @@ describe('PlayerSearchBar', () => {
 
     it('navigates to the player page when clicking a suggestion', async () => {
         vi.useFakeTimers();
-        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({json: async () => [player]}));
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok: true, json: async () => [player]}));
         const onDismiss = vi.fn();
         const LocationProbe = () => {
             const location = useLocation();
@@ -122,7 +159,7 @@ describe('PlayerSearchBar', () => {
 
     it('clears the dropdown on Escape', async () => {
         vi.useFakeTimers();
-        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({json: async () => [player]}));
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok: true, json: async () => [player]}));
         renderSearchBar();
 
         const input = screen.getByPlaceholderText('Search for a player...');
@@ -141,7 +178,7 @@ describe('PlayerSearchBar', () => {
     it('moves highlight with ArrowDown/ArrowUp and clamps at the ends', async () => {
         const haaland: Player = {...player, player_id: 9, first_name: 'Erling', last_name: 'Haaland'};
         vi.useFakeTimers();
-        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({json: async () => [player, haaland]}));
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok: true, json: async () => [player, haaland]}));
         renderSearchBar();
 
         const input = screen.getByPlaceholderText('Search for a player...');
@@ -173,7 +210,7 @@ describe('PlayerSearchBar', () => {
     it('selects the highlighted suggestion with Enter', async () => {
         const haaland: Player = {...player, player_id: 9, first_name: 'Erling', last_name: 'Haaland'};
         vi.useFakeTimers();
-        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({json: async () => [player, haaland]}));
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok: true, json: async () => [player, haaland]}));
         const onSelectPlayerId = vi.fn();
         renderSearchBar({linkToPlayer: false, onSelectPlayerId});
 
@@ -192,7 +229,7 @@ describe('PlayerSearchBar', () => {
 
     it('does nothing on Enter with no suggestions', async () => {
         vi.useFakeTimers();
-        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({json: async () => []}));
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok: true, json: async () => []}));
         const onSelectPlayerId = vi.fn();
         render(
             <MemoryRouter initialEntries={['/']}>
@@ -217,7 +254,7 @@ describe('PlayerSearchBar', () => {
 
     it('swallows Enter instead of submitting the form (no reload, no "?")', async () => {
         vi.useFakeTimers();
-        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({json: async () => [player]}));
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok: true, json: async () => [player]}));
         const onSelectPlayer = vi.fn();
         const LocationProbe = () => {
             const location = useLocation();
