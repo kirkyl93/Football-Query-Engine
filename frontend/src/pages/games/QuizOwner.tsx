@@ -159,6 +159,7 @@ export function QuizAuthor({searchType, query}: {searchType: string, query: stri
     const panelId = useId();
     const [question, setQuestion] = useState("");
     const [date, setDate] = useState("");
+    const [resultLimit, setResultLimit] = useState("");
     const [preview, setPreview] = useState<Preview>();
     const [scores, setScores] = useState<Score[]>();
     const [edits, setEdits] = useState<Record<number, string>>({});
@@ -217,6 +218,7 @@ export function QuizAuthor({searchType, query}: {searchType: string, query: stri
         const filters = searchFiltersForApi(new URLSearchParams(query));
         void run(async () => setPreview(await quizRequest<Preview>("/owner/preview", owner, {
             question, date, search_type: searchType, query: filters.toString(),
+            answer_limit: resultLimit === "" ? undefined : Number(resultLimit),
         })));
     }
 
@@ -235,11 +237,19 @@ export function QuizAuthor({searchType, query}: {searchType: string, query: stri
                             <textarea required value={question} maxLength={500} disabled={busy} placeholder="Which players…"
                                 onChange={event => setQuestion(event.target.value)}/>
                         </label>
-                        <label className={styles.adminField}>
-                            Publish date (UK)
-                            <input type="date" required value={date} disabled={busy}
-                                onChange={event => setDate(event.target.value)}/>
-                        </label>
+                        <div className={styles.adminForm}>
+                            <label className={styles.adminField}>
+                                Publish date (UK)
+                                <input type="date" required value={date} disabled={busy}
+                                    onChange={event => setDate(event.target.value)}/>
+                            </label>
+                            <label className={styles.adminField}>
+                                Result limit (optional)
+                                <input type="number" min="1" max="100" step="1" placeholder="No limit"
+                                    value={resultLimit} disabled={busy}
+                                    onChange={event => setResultLimit(event.target.value)}/>
+                            </label>
+                        </div>
                         <button type="submit" className={buttonClass} disabled={busy}>Preview quiz</button>
                     </form>
                     {preview && (

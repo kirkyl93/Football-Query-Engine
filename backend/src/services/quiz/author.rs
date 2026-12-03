@@ -190,6 +190,7 @@ struct PreviewInput {
     question: String,
     search_type: String,
     query: String,
+    answer_limit: Option<i32>,
 }
 
 async fn preview(
@@ -207,6 +208,15 @@ async fn preview(
             "Enter a question of up to 500 characters.",
         ));
     }
+    if input
+        .answer_limit
+        .is_some_and(|limit| !(1..=100).contains(&limit))
+    {
+        return Err(QuizError(
+            StatusCode::BAD_REQUEST,
+            "Enter a result limit from 1 to 100.",
+        ));
+    }
     let available: bool = sqlx::query_scalar(concat!(
         "SELECT $1 >= ",
         current_quiz_date_sql!(),
@@ -219,7 +229,8 @@ async fn preview(
     if !available {
         return Err(QuizError(StatusCode::CONFLICT, "That date is unavailable."));
     }
-    let players = search::players(&pool, &input.search_type, &input.query).await?;
+    let players =
+        search::players(&pool, &input.search_type, &input.query, input.answer_limit).await?;
     let id = token()?;
     let rows: Vec<_> = players
         .iter()
