@@ -17,7 +17,7 @@ function search() {
 it("keeps authoring hidden for public visitors without a session request", () => {
     const fetch = vi.spyOn(globalThis, "fetch");
     search();
-    expect(screen.queryByRole("button", {name: "Make daily quiz"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: "Make weekly quiz"})).not.toBeInTheDocument();
     expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -56,7 +56,7 @@ it("verifies the owner session and scores only on the explicit step", async () =
     });
     search();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", {name:"Make daily quiz"}));
+    await user.click(await screen.findByRole("button", {name:"Make weekly quiz"}));
     await user.type(screen.getByLabelText("Question"), "Who reached five goals?");
     fireEvent.change(screen.getByLabelText("Publish date (UK)"), {target:{value:"2099-10-05"}});
     await user.click(screen.getByRole("button", {name:"Preview quiz"}));

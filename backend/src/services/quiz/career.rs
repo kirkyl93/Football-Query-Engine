@@ -25,7 +25,7 @@ const SOLVE_REQUIRED: QuizError =
 pub(super) fn configure(config: &mut web::ServiceConfig) {
     config.service(
         web::scope("/career")
-            .route("/today", web::get().to(today))
+            .route("/today", web::get().to(latest))
             .route("/archive", web::get().to(archive))
             .route("/{id}", web::get().to(status))
             .route("/{id}/start", web::post().to(start))
@@ -275,10 +275,12 @@ async fn load_round(pool: &PgPool, guest: &str, id: Option<i32>) -> QuizResult<O
                 (SELECT count(*) FROM game_career_seasons WHERE quiz_id = q.quiz_id) AS season_count
          FROM game_career_quizzes q
          LEFT JOIN game_career_attempts a ON a.quiz_id = q.quiz_id AND a.guest_id = $1::text::uuid
-         WHERE (q.quiz_id = $2 OR ($2 IS NULL AND q.day_slot = 1 AND q.quiz_date = ",
+         WHERE (q.quiz_id = $2 OR $2 IS NULL) AND q.quiz_date <= ",
         current_quiz_date_sql!(),
-        ")) AND q.quiz_date <= ",
-        current_quiz_date_sql!(),
+        " AND ($2 IS NOT NULL OR a.started_at IS NOT NULL OR EXISTS (
+               SELECT FROM game_career_seasons s WHERE s.quiz_id = q.quiz_id
+           ))
+          ORDER BY q.quiz_date DESC, q.day_slot LIMIT 1",
     ))
     .bind(guest)
     .bind(id)
@@ -342,12 +344,10 @@ async fn archive(pool: web::Data<PgPool>, request: HttpRequest) -> QuizResult<Ht
     Ok(ok(entries))
 }
 
-async fn today(pool: web::Data<PgPool>, request: HttpRequest) -> QuizResult<HttpResponse> {
+async fn latest(pool: web::Data<PgPool>, request: HttpRequest) -> QuizResult<HttpResponse> {
     match load_round(&pool, guest(&request)?, None).await? {
-        Some(round) if round.season_count > 0 || round.elapsed_ms.is_some() => {
-            view(&pool, round, None).await
-        }
-        _ => Ok(ok(Value::Null)),
+        Some(round) => view(&pool, round, None).await,
+        None => Ok(ok(Value::Null)),
     }
 }
 
