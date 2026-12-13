@@ -226,7 +226,7 @@ export function QuizAuthor({searchType, query}: {searchType: string, query: stri
         <section className={styles.author} aria-label="Quiz authoring">
             <div className={styles.authorToolbar}>
                 <button type="button" className={buttonClass} aria-expanded={open} aria-controls={open ? panelId : undefined}
-                    onClick={() => setOpen(value => !value)}>{open ? "Close quiz setup" : "Make daily quiz"}</button>
+                    onClick={() => setOpen(value => !value)}>{open ? "Close quiz setup" : "Make weekly quiz"}</button>
                 <Link to="/admin" className={styles.authorLink}>Quiz admin</Link>
             </div>
             {open && (

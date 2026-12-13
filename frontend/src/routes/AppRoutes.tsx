@@ -1,8 +1,8 @@
-import {Route, Routes, useLocation} from "react-router-dom";
+import {Navigate, Route, Routes, useLocation} from "react-router-dom";
 import Search from "../pages/search/Search";
 import Player from "../pages/player/Player";
 import HomePage from "../pages/home/HomePage";
-import {CAREER_ARCHIVE, CAREER_GAME, DailyQuizPage, GamesPage, QuizArchive} from "../pages/games/Games";
+import {CAREER_ARCHIVE, CAREER_GAME, GamesPage, QuizArchive, WEEKLY_ARCHIVE, WEEKLY_QUIZ, WeeklyQuizPage} from "../pages/games/Games";
 import {QuizOwnerPage} from "../pages/games/QuizOwner";
 import {CareerQuizPage} from "../pages/games/CareerQuiz";
 
@@ -16,6 +16,17 @@ const SearchRoute = () => {
     return <Search />;
 };
 
+const LEGACY_QUIZ = "/games/daily-quiz";
+
+const LegacyQuizRedirect = () => {
+    const {pathname, search, hash} = useLocation();
+    return <Navigate replace to={{
+        pathname: WEEKLY_QUIZ + pathname.slice(LEGACY_QUIZ.length),
+        search,
+        hash,
+    }}/>;
+};
+
 const AppRoutes = () => {
     return (
         <Routes>
@@ -25,9 +36,10 @@ const AppRoutes = () => {
             <Route path={CAREER_GAME} element={<CareerQuizPage/>}/>
             <Route path={CAREER_ARCHIVE} element={<QuizArchive game="career"/>}/>
             <Route path={CAREER_ARCHIVE + "/:quizKey"} element={<CareerQuizPage/>}/>
-            <Route path="/games/daily-quiz" element={<DailyQuizPage/>}/>
-            <Route path="/games/daily-quiz/archive" element={<QuizArchive/>}/>
-            <Route path="/games/daily-quiz/archive/:quizKey" element={<DailyQuizPage/>}/>
+            <Route path={WEEKLY_QUIZ} element={<WeeklyQuizPage/>}/>
+            <Route path={WEEKLY_ARCHIVE} element={<QuizArchive/>}/>
+            <Route path={WEEKLY_ARCHIVE + "/:quizKey"} element={<WeeklyQuizPage/>}/>
+            <Route path={LEGACY_QUIZ + "/*"} element={<LegacyQuizRedirect/>}/>
             <Route path="/admin" element={<QuizOwnerPage/>}/>
         </Routes>
     );

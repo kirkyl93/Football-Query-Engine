@@ -172,7 +172,7 @@ function CareerQuiz({quizKey}: {quizKey?: string}) {
         <main className={quizPageClass}>
             <QuizPageHeading title="Guess the Player">
                 <Link to="/games">All games</Link>
-                {quizKey && <Link to={CAREER_GAME}>Today’s quiz</Link>}
+                {quizKey && <Link to={CAREER_GAME}>Current quiz</Link>}
                 <Link to={CAREER_ARCHIVE}>Past quizzes</Link>
                 {round?.finished && <a href="#career-leaderboard" onClick={event => {
                     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -186,7 +186,7 @@ function CareerQuiz({quizKey}: {quizKey?: string}) {
             {quizKey && round && <p className={styles.quizStatus}><time dateTime={round.date}>{formatQuizDate(round.date)}</time></p>}
             {error && <p className={styles.quizError} role="alert">{error}</p>}
             {sample === undefined && !error && <p className={styles.quizStatus} role="status">Loading…</p>}
-            {sample === null && <p className={styles.quizStatus}>There’s no player scheduled for today.</p>}
+            {sample === null && <p className={styles.quizStatus}>There’s no Guess the Player round available right now.</p>}
             {round && round.elapsed_ms === null && (
                 <section className={styles.careerIntro}>
                     <p>The clock starts when you play. New clues appear as time passes.</p>

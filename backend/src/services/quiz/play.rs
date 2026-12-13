@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn configure(config: &mut web::ServiceConfig) {
     config
-        .route("/today", web::get().to(today))
+        .route("/today", web::get().to(latest))
         .route("/archive", web::get().to(archive))
         .route("/archive/{quiz}", web::get().to(past))
         .route("/{quiz}/leaderboard", web::get().to(leaderboard))
@@ -213,13 +213,13 @@ pub(super) fn guest(request: &HttpRequest) -> QuizResult<&str> {
         .ok_or(QuizError(StatusCode::BAD_REQUEST, "Invalid guest session."))
 }
 
-async fn today(pool: web::Data<PgPool>, request: HttpRequest) -> QuizResult<HttpResponse> {
+async fn latest(pool: web::Data<PgPool>, request: HttpRequest) -> QuizResult<HttpResponse> {
     let guest = guest(&request)?;
     let quiz = sqlx::query_as::<_, Quiz>(concat!(
         "SELECT quiz_id, quiz_date, question, search_params, answers, wrong_guess_penalty FROM game_quizzes
-         WHERE quiz_date = ",
+         WHERE quiz_date <= ",
         current_quiz_date_sql!(),
-        " AND day_slot = 1",
+        " ORDER BY quiz_date DESC, day_slot LIMIT 1",
     ))
     .fetch_optional(pool.as_ref())
     .await?;

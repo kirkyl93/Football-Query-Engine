@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import AppRoutes from './AppRoutes';
 
 vi.mock('../pages/search/Search', () => ({
@@ -16,9 +16,11 @@ vi.mock('../pages/player/Player', () => ({
 }));
 
 describe('AppRoutes', () => {
+    afterEach(() => vi.restoreAllMocks());
+
     const LocationDisplay = () => {
         const location = useLocation();
-        return <div data-testid="location-display">{location.pathname}{location.search}</div>;
+        return <div data-testid="location-display">{location.pathname}{location.search}{location.hash}</div>;
     };
 
     const renderAt = (initialEntry: string) => {
@@ -53,4 +55,18 @@ describe('AppRoutes', () => {
 
         expect(screen.getByText('Mocked Player Page')).toBeInTheDocument();
     });
+
+    it.each(['', '/archive', '/archive/14?from=bookmark#quiz-leaderboard'])(
+        'redirects the old quiz URL with suffix "%s" to the weekly route',
+        async (suffix) => {
+            vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+                Response.json(String(url).endsWith('/archive') ? [] : null));
+            renderAt('/games/daily-quiz' + suffix);
+
+            await waitFor(() => expect(screen.getByTestId('location-display').textContent)
+                .toBe('/games/weekly-quiz' + suffix));
+            expect(screen.getByRole('heading', {name: suffix === '/archive' ? 'Past quizzes' : 'Weekly Quiz'}))
+                .toBeInTheDocument();
+        },
+    );
 });

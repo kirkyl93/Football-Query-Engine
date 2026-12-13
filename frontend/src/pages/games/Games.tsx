@@ -14,8 +14,8 @@ import {formatMinutesPerEvent} from "../search/lib/smallScreenStat";
 import shared from "../../styles/shared.module.css";
 import styles from "./Games.module.css";
 
-const DAILY = "/games/daily-quiz";
-const ARCHIVE = DAILY + "/archive";
+export const WEEKLY_QUIZ = "/games/weekly-quiz";
+export const WEEKLY_ARCHIVE = WEEKLY_QUIZ + "/archive";
 export const CAREER_GAME = "/games/guess-the-player";
 export const CAREER_ARCHIVE = CAREER_GAME + "/archive";
 export const quizPageClass = `${styles.quizPage} ${searchStyles["content-wrapper"]}`;
@@ -34,22 +34,22 @@ export function GamesPage() {
         <main className={styles.gamesPage}>
             <h1 className={styles.gamesTitle}>Games</h1>
             <div className={styles.gameCards}>
-                <section className={styles.gameCard} aria-labelledby="daily-game-title">
+                <section className={styles.gameCard} aria-labelledby="weekly-game-title">
                     <div className={styles.gameIntro}>
-                        <h2 id="daily-game-title">Daily Quiz</h2>
-                        <p>Guess the footballers who match today’s search.</p>
+                        <h2 id="weekly-game-title">Weekly Quiz</h2>
+                        <p>Guess the footballers who fit this week’s question.</p>
                     </div>
                     <div className={styles.gameActions}>
-                        <Link to={DAILY} className={`${shared["apply-button"]} ${styles.playLink}`}>
-                            Play daily quiz <span aria-hidden="true">→</span>
+                        <Link to={WEEKLY_QUIZ} className={`${shared["apply-button"]} ${styles.playLink}`}>
+                            Play weekly quiz <span aria-hidden="true">→</span>
                         </Link>
-                        <Link to={ARCHIVE} className={styles.archiveLink}>Past quizzes</Link>
+                        <Link to={WEEKLY_ARCHIVE} className={styles.archiveLink}>Past quizzes</Link>
                     </div>
                 </section>
                 <section className={styles.gameCard} aria-labelledby="career-game-title">
                     <div className={styles.gameIntro}>
                         <h2 id="career-game-title">Guess the Player</h2>
-                        <p>Guess the footballer before their career clues give them away.</p>
+                        <p>Each week, guess the footballer before their career clues give them away.</p>
                     </div>
                     <div className={styles.gameActions}>
                         <Link to={CAREER_GAME} className={`${shared["apply-button"]} ${styles.playLink}`}>
@@ -63,7 +63,7 @@ export function GamesPage() {
     );
 }
 
-type DailyArchiveEntry = [date: string, question: string, id?: number, completed?: boolean];
+type WeeklyArchiveEntry = [date: string, question: string, id?: number, completed?: boolean];
 type CareerArchiveEntry = [date: string, id: number, slot: number, completed?: boolean];
 interface ArchiveEntry {date: string; id?: number; label: string; completed: boolean}
 
@@ -75,10 +75,10 @@ export function formatQuizDate(date: string) {
     return archiveDate.format(convertDateStringToDate(date));
 }
 
-export function QuizArchive({game = 'daily'}: {game?: 'daily' | 'career'}) {
+export function QuizArchive({game = 'weekly'}: {game?: 'weekly' | 'career'}) {
     const isCareer = game === "career";
-    const today = isCareer ? CAREER_GAME : DAILY;
-    const archive = isCareer ? CAREER_ARCHIVE : ARCHIVE;
+    const currentQuiz = isCareer ? CAREER_GAME : WEEKLY_QUIZ;
+    const archive = isCareer ? CAREER_ARCHIVE : WEEKLY_ARCHIVE;
     const [entries, setEntries] = useState<ArchiveEntry[]>();
     const [error, setError] = useState("");
     useEffect(() => {
@@ -90,7 +90,7 @@ export function QuizArchive({game = 'daily'}: {game?: 'daily' | 'career'}) {
                     const action = completed ? "Review quiz" : "Play quiz";
                     return {date, id, completed, label: slot === 1 ? action : action + " " + slot};
                 }))
-            : quizRequest<DailyArchiveEntry[]>("/archive", token, undefined, request.signal)
+            : quizRequest<WeeklyArchiveEntry[]>("/archive", token, undefined, request.signal)
                 .then(rows => rows.map(([date, question, id, completed = false]) => ({date, id, completed, label: question})));
         void load.then(
             value => { if (!request.signal.aborted) setEntries(value); },
@@ -102,7 +102,7 @@ export function QuizArchive({game = 'daily'}: {game?: 'daily' | 'career'}) {
         <main className={quizPageClass}>
             <QuizPageHeading title={isCareer ? "Past Guess the Player quizzes" : "Past quizzes"}>
                 <Link to="/games">All games</Link>
-                <Link to={today}>Today’s quiz</Link>
+                <Link to={currentQuiz}>{isCareer ? "Current quiz" : "Weekly quiz"}</Link>
             </QuizPageHeading>
             {error ? <p className={styles.quizError} role="alert">{error}</p> :
                 !entries ? <p className={styles.quizStatus} role="status">Loading quizzes…</p> :
@@ -128,7 +128,7 @@ export function QuizArchive({game = 'daily'}: {game?: 'daily' | 'career'}) {
 
 interface Standing { rank: number, total: number, display_name: string, score: number, yours: boolean }
 
-export function DailyQuizPage() {
+export function WeeklyQuizPage() {
     const {quizKey} = useParams();
     return <Quiz key={quizKey ?? "today"} quizKey={quizKey}/>;
 }
@@ -203,15 +203,15 @@ function Quiz({quizKey}: {quizKey?: string}) {
     const buttonClass = `${shared["apply-button"]} ${styles.quizButton}`;
     return (
         <main className={quizPageClass}>
-            <QuizPageHeading title="Daily Quiz">
+            <QuizPageHeading title="Weekly Quiz">
                 <Link to="/games">All games</Link>
-                {quizKey && <Link to={DAILY}>Today’s quiz</Link>}
-                <Link to={ARCHIVE}>Past quizzes</Link>
+                {quizKey && <Link to={WEEKLY_QUIZ}>Weekly quiz</Link>}
+                <Link to={WEEKLY_ARCHIVE}>Past quizzes</Link>
                 {canSeeBoard && <a href="#quiz-leaderboard">Leaderboard</a>}
             </QuizPageHeading>
             {error && <p className={styles.quizError} role="alert">{error}</p>}
             {quiz === undefined && !error && <p className={styles.quizStatus} role="status">Loading…</p>}
-            {quiz === null && <p className={styles.quizStatus}>There’s no quiz scheduled for today.</p>}
+            {quiz === null && <p className={styles.quizStatus}>There’s no new quiz available right now.</p>}
             {quiz && (
                 <>
                     <header className={styles.quizHeader}>

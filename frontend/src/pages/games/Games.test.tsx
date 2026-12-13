@@ -2,7 +2,7 @@ import {render, screen, waitFor, within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {MemoryRouter, Route, Routes} from "react-router-dom";
 import {afterEach, expect, it, vi} from "vitest";
-import {DailyQuizPage, GamesPage, QuizArchive} from "./Games";
+import {WeeklyQuizPage, GamesPage, QuizArchive} from "./Games";
 import styles from "./Games.module.css";
 import overallTable from "../search/components/SearchOverallTable.module.css";
 import gameTable from "../search/components/SearchByGameTable.module.css";
@@ -13,16 +13,16 @@ afterEach(() => vi.restoreAllMocks());
 it("offers direct access to both games and their archives", () => {
     render(<MemoryRouter><GamesPage/></MemoryRouter>);
 
-    const quiz = screen.getByRole("region", {name: "Daily Quiz"});
-    expect(within(quiz).getByRole("link", {name: "Play daily quiz"})).toHaveAttribute("href", "/games/daily-quiz");
-    expect(within(quiz).getByRole("link", {name: "Past quizzes"})).toHaveAttribute("href", "/games/daily-quiz/archive");
+    const quiz = screen.getByRole("region", {name: "Weekly Quiz"});
+    expect(within(quiz).getByRole("link", {name: "Play weekly quiz"})).toHaveAttribute("href", "/games/weekly-quiz");
+    expect(within(quiz).getByRole("link", {name: "Past quizzes"})).toHaveAttribute("href", "/games/weekly-quiz/archive");
     const career = screen.getByRole("region", {name: "Guess the Player"});
     expect(within(career).getByRole("link", {name: "Play Guess the Player"})).toHaveAttribute("href", "/games/guess-the-player");
     expect(within(career).getByRole("link", {name: "Past quizzes"})).toHaveAttribute("href", "/games/guess-the-player/archive");
 });
 
 
-it("marks completed daily quizzes and links each quiz on the same date separately", async () => {
+it("marks completed quizzes and links each quiz on the same date separately", async () => {
     const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json([
         ["2026-11-22", "First quiz", 14, true],
         ["2026-11-22", "Second quiz", 15, false],
@@ -31,11 +31,12 @@ it("marks completed daily quizzes and links each quiz on the same date separatel
     render(<MemoryRouter><QuizArchive/></MemoryRouter>);
 
     const completed = await screen.findByRole("link", {name: "First quiz · Completed"});
-    expect(completed).toHaveAttribute("href", "/games/daily-quiz/archive/14");
+    expect(completed).toHaveAttribute("href", "/games/weekly-quiz/archive/14");
     expect(within(completed).getByText("Completed")).toBeVisible();
     expect(request).toHaveBeenCalledWith(expect.stringMatching(/\/quiz\/archive$/),
         expect.objectContaining({method: "GET", headers: expect.objectContaining({Authorization: expect.stringMatching(/^Bearer /)})}));
-    expect(screen.getByRole("link", {name: "Second quiz"})).toHaveAttribute("href", "/games/daily-quiz/archive/15");
+    expect(screen.getByRole("link", {name: "Second quiz"})).toHaveAttribute("href", "/games/weekly-quiz/archive/15");
+    expect(screen.getByRole("link", {name: "Weekly quiz"})).toHaveAttribute("href", "/games/weekly-quiz");
 });
 
 it("renders today's scheduled quiz and links back to the archive", async () => {
@@ -52,10 +53,10 @@ it("renders today's scheduled quiz and links back to the archive", async () => {
         display_name: null,
     }));
 
-    render(<MemoryRouter><DailyQuizPage/></MemoryRouter>);
+    render(<MemoryRouter><WeeklyQuizPage/></MemoryRouter>);
 
     expect(await screen.findByRole("heading", {name: "Which players reached five goals?"})).toBeInTheDocument();
-    expect(screen.getByRole("link", {name: "Past quizzes"})).toHaveAttribute("href", "/games/daily-quiz/archive");
+    expect(screen.getByRole("link", {name: "Past quizzes"})).toHaveAttribute("href", "/games/weekly-quiz/archive");
     expect(screen.getByRole("region", {name: "Quiz clues"})).toBeInTheDocument();
     expect(screen.queryByRole("link", {name: "Leaderboard"})).not.toBeInTheDocument();
     expect(request).not.toHaveBeenCalledWith(expect.stringMatching(/\/leaderboard$/), expect.any(Object));
@@ -78,7 +79,7 @@ it("shows search-style badges and View games only for revealed answers", async (
             total: 2, score: 1, found: 1, answers_revealed: false, finished: false, display_name: null,
         }))
         .mockResolvedValueOnce(Response.json([]));
-    render(<MemoryRouter><DailyQuizPage/></MemoryRouter>);
+    render(<MemoryRouter><WeeklyQuizPage/></MemoryRouter>);
 
     const revealed = await screen.findByRole("row", {name: /Alex Example/});
     expect(within(revealed).getAllByRole("img")).toHaveLength(2);
@@ -110,7 +111,7 @@ it("shows quiz progress and highlights the current player in the leaderboard", a
             {rank: 1, total: 2, display_name: "Morgan", score: 15, yours: false},
             {rank: 2, total: 2, display_name: "Taylor", score: 12, yours: true},
         ]));
-    render(<MemoryRouter><DailyQuizPage/></MemoryRouter>);
+    render(<MemoryRouter><WeeklyQuizPage/></MemoryRouter>);
 
     const progress = await screen.findByRole("progressbar", {name: "Players found"});
     expect(progress).toHaveAttribute("value", "3");
@@ -139,7 +140,7 @@ it.each([10, 0])("tracks correct and incorrect guesses with a %i-point penalty",
             {season: 2023, total_goals: 2},
         ]}]));
     const user = userEvent.setup();
-    render(<MemoryRouter><DailyQuizPage/></MemoryRouter>);
+    render(<MemoryRouter><WeeklyQuizPage/></MemoryRouter>);
 
     const picker = await screen.findByRole("combobox", {name: "Your guess"});
     const scoreboard = screen.getByLabelText("Quiz score");
@@ -221,8 +222,8 @@ it("lets a guest play an archived quiz and reveal found and missed answers after
     });
     vi.spyOn(window, "confirm").mockReturnValue(true);
     const user = userEvent.setup();
-    render(<MemoryRouter initialEntries={["/games/daily-quiz/archive/14"]}>
-        <Routes><Route path="/games/daily-quiz/archive/:quizKey" element={<DailyQuizPage/>}/></Routes>
+    render(<MemoryRouter initialEntries={["/games/weekly-quiz/archive/14"]}>
+        <Routes><Route path="/games/weekly-quiz/archive/:quizKey" element={<WeeklyQuizPage/>}/></Routes>
     </MemoryRouter>);
 
     const picker = await screen.findByRole("combobox", {name: "Your guess"});
@@ -273,7 +274,7 @@ it("explains how quiz points work on hover, tap or keyboard focus", async () => 
         wrong_guess_penalty: 10,
     }));
     const user = userEvent.setup();
-    render(<MemoryRouter><DailyQuizPage/></MemoryRouter>);
+    render(<MemoryRouter><WeeklyQuizPage/></MemoryRouter>);
 
     const help = await screen.findByRole("button", {name: "Points, how scoring works"});
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
@@ -305,7 +306,7 @@ it.each([
         rows: [{player: null, points: null, stats: {}, available_hints: ["clubs", "position"]}],
         total: 1, found: 0, score: 0, hint_cost: 5, finished: false, display_name: null,
     }));
-    render(<MemoryRouter><DailyQuizPage/></MemoryRouter>);
+    render(<MemoryRouter><WeeklyQuizPage/></MemoryRouter>);
 
     const table = within(await screen.findByRole("region", {name: "Quiz clues"}));
     expect(table.getByRole("columnheader", {name: clubLabel})).not.toHaveClass(hideClub);
@@ -336,7 +337,7 @@ it("reveals paid hints in the matching table cells while leaving the player mask
                 sub_position: "Centre-Forward", total_goals: 5},
         }]}));
     const user = userEvent.setup();
-    render(<MemoryRouter><DailyQuizPage/></MemoryRouter>);
+    render(<MemoryRouter><WeeklyQuizPage/></MemoryRouter>);
 
     const clues = within(await screen.findByRole("region", {name: "Quiz clues"}));
     const headers = clues.getAllByRole("columnheader");
