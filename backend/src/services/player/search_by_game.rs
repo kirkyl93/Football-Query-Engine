@@ -1,9 +1,9 @@
 use crate::services::errors::db_list_result;
 use crate::services::player::models::{
-    ProcessedSearchParams, SearchParams, SortDirection, SortOption,
+    ProcessedSearchParams, RequiredMatches, SearchParams, SortDirection, SortOption,
 };
 use crate::services::player::player_query_builder::{
-    PlayerFilterMethods, PlayerMinuteFilterMethods, TotalsKind, get_goals_calculation,
+    MatchSource, PlayerFilterMethods, PlayerMinuteFilterMethods, TotalsKind, get_goals_calculation,
 };
 use crate::services::player::sql_models::PlayerGameSearchResult;
 use actix_web::{HttpResponse, get, web};
@@ -120,7 +120,22 @@ fn build_query_from_appearances(params: ProcessedSearchParams) -> QueryBuilder<P
         JOIN
             competitions c ON a.competition_id = c.competition_id
         WHERE 1 = 1")
-        .add_player_filters(&params)
+        .add_player_filters(&params);
+    if params.required != RequiredMatches::default() {
+        query
+            .push(
+                " AND a.player_id IN (
+            SELECT a.player_id FROM appearances_enhanced a
+            JOIN games g ON g.game_id = a.game_id
+            JOIN players p ON p.player_id = a.player_id
+            WHERE TRUE",
+            )
+            .add_player_filters(&params)
+            .push(" GROUP BY a.player_id HAVING TRUE")
+            .require_matches(&params.required, MatchSource::Direct)
+            .push(")");
+    }
+    query
         .add_order_by(&params.sort, goals_calculation, SortDirection::Descending)
         .add_player_pagination(params.pagination);
 
@@ -146,7 +161,18 @@ fn build_query_from_events(params: ProcessedSearchParams) -> QueryBuilder<Postgr
             games ON a.game_id = games.game_id
         JOIN
             competitions c ON c.competition_id = games.competition_id
-        WHERE a.appearances > 0")
+        WHERE a.appearances > 0");
+    if params.required != RequiredMatches::default() {
+        query
+            .push(
+                " AND a.player_id IN (
+            SELECT a.player_id FROM games_minute_appearance_filter a
+            WHERE a.appearances > 0 GROUP BY a.player_id HAVING TRUE",
+            )
+            .require_matches(&params.required, MatchSource::Minute)
+            .push(")");
+    }
+    query
         .add_order_by(&params.sort, goals_calculation, SortDirection::Descending)
         .add_player_pagination(params.pagination);
 

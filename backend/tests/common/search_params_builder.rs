@@ -6,7 +6,7 @@ use football_game::services::player::models::{
     HomeAwayOption, PenaltyOption, SearchParams, SortOption, StatScope,
 };
 use football_game::services::player::player_enums::PlayerSubPosition;
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct SearchParamsBuilder {
     params: SearchParams,
 }
@@ -235,53 +235,22 @@ pub fn get_code_from_sub_position(sub_position: &PlayerSubPosition) -> &'static 
     }
 }
 
-impl Clone for SearchParamsBuilder {
-    fn clone(&self) -> Self {
-        Self {
-            params: SearchParams {
-                page: self.params.page,
-                limit: self.params.limit,
-                seasons: self.params.seasons.clone(),
-                competitions: self.params.competitions.clone(),
-                positions: self.params.positions.clone(),
-                minute_played_from: self.params.minute_played_from,
-                minute_played_to: self.params.minute_played_to,
-                minimum_age: self.params.minimum_age,
-                maximum_age: self.params.maximum_age,
-                minimum_height: self.params.minimum_height,
-                maximum_height: self.params.maximum_height,
-                names: self.params.names.clone(),
-                countries: self.params.countries.clone(),
-                clubs_played_for: self.params.clubs_played_for.clone(),
-                clubs_played_against: self.params.clubs_played_against.clone(),
-                subs_only: self.params.subs_only,
-                earliest_sub_on_time: self.params.earliest_sub_on_time,
-                latest_sub_on_time: self.params.latest_sub_on_time,
-                penalty: self.params.penalty.clone(),
-                home_or_away: self.params.home_or_away.clone(),
-                scope: self.params.scope.clone(),
-                sort: self.params.sort.clone(),
-                direction: self.params.direction.clone(),
-                maximum_appearances: self.params.maximum_appearances,
-                minimum_appearances: self.params.minimum_appearances,
-                minimum_goals: self.params.minimum_goals,
-                maximum_goals: self.params.maximum_goals,
-                minimum_assists: self.params.minimum_assists,
-                maximum_assists: self.params.maximum_assists,
-                minimum_goals_and_assists: self.params.minimum_goals_and_assists,
-                maximum_goals_and_assists: self.params.maximum_goals_and_assists,
-                minimum_yellow_cards: self.params.minimum_yellow_cards,
-                maximum_yellow_cards: self.params.maximum_yellow_cards,
-                minimum_red_cards: self.params.minimum_red_cards,
-                maximum_red_cards: self.params.maximum_red_cards,
-            },
-        }
-    }
-}
-
 impl SearchParamsBuilder {
     /// Reuse a named filter set in a parameterized case; only explicitly set fields override.
     pub fn with_filters(mut self, filters: &Self) -> Self {
+        if filters.params.seasons_mode.is_some() {
+            self.params.seasons_mode = filters.params.seasons_mode.clone();
+        }
+        if filters.params.competitions_mode.is_some() {
+            self.params.competitions_mode = filters.params.competitions_mode.clone();
+        }
+        if filters.params.clubs_played_for_mode.is_some() {
+            self.params.clubs_played_for_mode = filters.params.clubs_played_for_mode.clone();
+        }
+        if filters.params.clubs_played_against_mode.is_some() {
+            self.params.clubs_played_against_mode =
+                filters.params.clubs_played_against_mode.clone();
+        }
         if filters.params.page.is_some() {
             self.params.page = filters.params.page;
         }

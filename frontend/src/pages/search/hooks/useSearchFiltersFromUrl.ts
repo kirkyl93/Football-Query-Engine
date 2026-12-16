@@ -21,9 +21,30 @@ export const useSearchFiltersFromUrl = (search: string): SearchFilterState => {
         const scope = params.get(UrlFilters.SCOPE) as StatScope || StatScope.OVERALL;
         const requestedSort = params.get(UrlFilters.SORT_BY) as SortOptions || SortOptions.GOALS;
         const sort = (scope === StatScope.GAME && !gameOnlySortOptions.includes(requestedSort)) || (scope === StatScope.SEASON && requestedSort === SortOptions.NUMBER_OF_SEASONS_WITH) ? SortOptions.GOALS : requestedSort;
+        function selection<T>(key: UrlFilters, modeKey: UrlFilters, parse: (value: string) => T) {
+            const mode = key === UrlFilters.SEASONS && scope === StatScope.SEASON ? null : params.get(modeKey);
+            const parts = (params.get(key) || '').split('|').map(group => group.split(',').filter(Boolean).map(parse));
+            const values = [...new Set(parts.flat())];
+            const groups = (mode === 'groups' || mode === 'anygroups') && parts.length > 1 ? parts : undefined;
+            return {values, groups, all: groups ? mode === 'anygroups' : mode === 'all' && values.length > 1};
+        }
+        const seasons = selection(UrlFilters.SEASONS, UrlFilters.SEASONS_MODE, Number);
+        const competitions = selection(UrlFilters.COMPETITIONS, UrlFilters.COMPETITIONS_MODE, String);
+        const clubsPlayedFor = selection(UrlFilters.CLUBS_PLAYED_FOR, UrlFilters.CLUBS_PLAYED_FOR_MODE, Number);
+        const clubsPlayedAgainst = selection(UrlFilters.CLUBS_PLAYED_AGAINST, UrlFilters.CLUBS_PLAYED_AGAINST_MODE, Number);
         return {
-            seasons: params.get(UrlFilters.SEASONS)?.split(',').map(Number) || [],
-            competitions: params.get(UrlFilters.COMPETITIONS)?.split(',') || [],
+            seasons: seasons.values,
+            seasonsGroups: seasons.groups,
+            allSeasons: seasons.all,
+            competitions: competitions.values,
+            competitionsGroups: competitions.groups,
+            allCompetitions: competitions.all,
+            clubsPlayedFor: clubsPlayedFor.values,
+            clubsPlayedForGroups: clubsPlayedFor.groups,
+            allClubsPlayedFor: clubsPlayedFor.all,
+            clubsPlayedAgainst: clubsPlayedAgainst.values,
+            clubsPlayedAgainstGroups: clubsPlayedAgainst.groups,
+            allClubsPlayedAgainst: clubsPlayedAgainst.all,
             positions: params.get(UrlFilters.POSITIONS)?.split(',') || [],
             minuteFrom: params.get(UrlFilters.MINUTE_FROM) ?
                 parseInt(params.get(UrlFilters.MINUTE_FROM)!, 10) : undefined,
@@ -41,8 +62,6 @@ export const useSearchFiltersFromUrl = (search: string): SearchFilterState => {
             playerCountries: selectedCountryCodes.map(code =>
                 countries.find(country => country.code === code))
                 .filter((country): country is Country => country !== undefined),
-            clubsPlayedFor: params.get(UrlFilters.CLUBS_PLAYED_FOR)?.split(',').map(Number) || [],
-            clubsPlayedAgainst: params.get(UrlFilters.CLUBS_PLAYED_AGAINST)?.split(',').map(Number) || [],
             subsOnly: params.has(UrlFilters.SUBS_ONLY),
             earliestSubOnTime: params.get(UrlFilters.EARLIEST_SUB_ON_TIME) ?
                 parseInt(params.get(UrlFilters.EARLIEST_SUB_ON_TIME)!, 10) : undefined,

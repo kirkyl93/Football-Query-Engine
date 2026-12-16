@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SearchFilterBar from './SearchFilterBar';
 import { createDefaultSearchFilterState } from '../lib/defaultSearchFilter';
-import { SortOptions } from '../../../types/SearchOptions';
+import { SortOptions, StatScope } from '../../../types/SearchOptions';
 import { filterStateToSearchParams } from '../lib/searchParamsSerializer';
 import { UrlFilters } from '../../../types/UrlFilters';
 
@@ -269,4 +269,162 @@ it('keeps game qualification per game when counting qualifying games per season'
     await user.click(screen.getByText('SORT BY'));
     expect(screen.getByRole('heading', {name: 'Qualification filters (per game)'})).toBeInTheDocument();
     expect(screen.queryByLabelText(/^(Minimum|Maximum) Appearances/)).not.toBeInTheDocument();
+});
+
+it('keeps Any and All independent and shows All when collapsed', async () => {
+    const user = userEvent.setup();
+    const onFilterChange = vi.fn();
+    renderFilterBar({onFilterChange, filterState: {
+        ...createDefaultSearchFilterState(), clubsPlayedFor: [985, 11], clubsPlayedAgainst: [42, 43],
+        competitions: ['GB1', 'CL'], seasons: [2024, 2025],
+    }});
+    for (const label of ['CLUBS', 'SEASONS', 'COMPETITIONS']) await user.click(screen.getByText(label));
+    for (const name of ['Match clubs played for', 'Match seasons', 'Match competitions']) {
+        const group = within(screen.getByRole('group', {name}));
+        expect(group.getByText('Any (OR)')).toHaveAttribute('aria-pressed', 'true');
+        await user.click(group.getByText('All (AND)'));
+        expect(group.getByText('All (AND)')).toHaveAttribute('aria-pressed', 'true');
+    }
+    await user.click(screen.getByText('CLUBS'));
+    expect(screen.getByText('For all (2)')).toBeVisible();
+    expect(screen.getByText('Against any (2)')).toBeVisible();
+    await user.click(screen.getByText('APPLY'));
+    const params = filterStateToSearchParams(onFilterChange.mock.calls[0][0]);
+    expect(params.get('clubspfmode')).toBe('all');
+    expect(params.has('clubspamode')).toBe(false);
+    expect(params.get('compsmode')).toBe('all');
+    expect(params.get('seasonsmode')).toBe('all');
+});
+
+it('hides modes for single selections and seasons grouped individually', () => {
+    const state = {...createDefaultSearchFilterState(), seasons: [2024, 2025], allSeasons: true,
+        statScope: StatScope.SEASON, clubsPlayedFor: [11], allClubsPlayedFor: true};
+    renderFilterBar({filterState: state});
+    for (const label of ['CLUBS', 'SEASONS', 'COMPETITIONS']) fireEvent.click(screen.getByText(label));
+    expect(screen.queryByText('All (AND)')).toBeNull();
+    expect(filterStateToSearchParams(state).toString()).not.toContain('mode=');
+});
+
+it('builds Leeds AND (Arsenal OR Tottenham OR Newcastle) and can flatten it again', async () => {
+    const user = userEvent.setup();
+    const onFilterChange = vi.fn();
+    renderFilterBar({onFilterChange, filterState: {...createDefaultSearchFilterState(), clubsPlayedFor: [399, 11]}});
+    await user.click(screen.getByText('CLUBS'));
+    await user.click(screen.getByRole('button', {name: 'Groups'}));
+    expect(screen.getByRole('group', {name: 'clubs played for group 1'})).toHaveTextContent('Leeds United');
+    const second = within(screen.getByRole('group', {name: 'clubs played for group 2'}));
+    expect(second.getByText('Arsenal FC')).toBeVisible();
+    for (const name of ['Tottenham Hotspur', 'Newcastle United']) {
+        fireEvent.change(second.getByRole('textbox'), {target: {value: name}});
+        await user.click(await second.findByRole('button', {name}));
+    }
+    await user.click(screen.getByText('+ Add another group'));
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    await user.click(screen.getByText('APPLY'));
+    expect(onFilterChange).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining('group 3'));
+    alert.mockRestore();
+    await user.click(screen.getByRole('button', {name: 'Remove clubs played for group 3'}));
+    await user.click(screen.getByText('APPLY'));
+    const applied = onFilterChange.mock.calls[0][0];
+    expect(applied.clubsPlayedForGroups).toEqual([[399], [11, 148, 762]]);
+    expect(filterStateToSearchParams(applied).get('clubspf')).toBe('399|11,148,762');
+    await user.click(screen.getByText('Any (OR)'));
+    await user.click(screen.getByText('APPLY'));
+    const flat = filterStateToSearchParams(onFilterChange.mock.calls[1][0]);
+    expect(flat.get('clubspf')).toBe('399,11,148,762');
+    expect(flat.has('clubspfmode')).toBe(false);
+});
+
+it('edits groups independently in the season and competition pickers', async () => {
+    const user = userEvent.setup();
+    const onFilterChange = vi.fn();
+    renderFilterBar({onFilterChange});
+    for (const [field, value] of [['seasons', '2024'], ['competitions', 'CL']]) {
+        await user.click(screen.getByText(field.toUpperCase()));
+        await user.click(screen.getByText('Create groups'));
+        const second = within(screen.getByRole('group', {name: field + ' group 2'}));
+        if (field === 'seasons') {
+            expect(second.queryByRole('combobox')).toBeNull();
+            await user.click(second.getByText('2024/25'));
+        } else {
+            await user.selectOptions(second.getByRole('combobox'), value);
+        }
+        await user.click(screen.getByText(field.toUpperCase()));
+    }
+    await user.click(screen.getByText('APPLY'));
+    expect(onFilterChange.mock.calls[0][0]).toMatchObject({
+        seasonsGroups: [[2025], [2024]], competitionsGroups: [['GB1'], ['CL']],
+    });
+});
+
+it('matches either complete derby pair and preserves the mode while editing', async () => {
+    const user = userEvent.setup();
+    const onFilterChange = vi.fn();
+    renderFilterBar({onFilterChange, filterState: {
+        ...createDefaultSearchFilterState(), clubsPlayedFor: [281, 31],
+    }});
+    await user.click(screen.getByText('CLUBS'));
+    await user.click(screen.getByText('Groups'));
+    expect(screen.getByText('All groups')).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByText('Any group'));
+    for (const [index, name] of ['Manchester United', 'Everton FC'].entries()) {
+        const group = within(screen.getByRole('group', {name: 'clubs played for group ' + (index + 1)}));
+        fireEvent.change(group.getByRole('textbox'), {target: {value: name}});
+        await user.click(await group.findByRole('button', {name}));
+        expect(group.getByText(/· AND/)).toBeVisible();
+    }
+    expect(screen.getByText('OR')).toBeVisible();
+    await user.click(screen.getByText('APPLY'));
+    const params = filterStateToSearchParams(onFilterChange.mock.calls[0][0]);
+    expect(params.get('clubspfmode')).toBe('anygroups');
+    expect(params.get('clubspf')).toBe('281,985|31,29');
+    await user.click(screen.getByText('All groups'));
+    expect(screen.getByText('AND')).toBeVisible();
+    await user.click(screen.getByText('APPLY'));
+    const original = filterStateToSearchParams(onFilterChange.mock.calls[1][0]);
+    expect(original.get('clubspfmode')).toBe('groups');
+    expect(original.get('clubspf')).toBe('281,985|31,29');
+});
+
+it('selects overlapping 15-season runs independently in the grouped grids', async () => {
+    const user = userEvent.setup();
+    const onFilterChange = vi.fn();
+    renderFilterBar({onFilterChange, filterState: {...createDefaultSearchFilterState(), seasons: []}});
+    await user.click(screen.getByText('SEASONS'));
+    await user.click(screen.getByText('2025/26'));
+    await user.click(screen.getByText('Create groups'));
+    await user.click(screen.getByText('Any group'));
+    const first = within(screen.getByRole('group', {name: 'seasons group 1'}));
+    const second = within(screen.getByRole('group', {name: 'seasons group 2'}));
+    await user.click(first.getByText('2024/25'));
+    await user.keyboard('{Shift>}');
+    await user.click(first.getByText('2011/12'));
+    await user.keyboard('{/Shift}');
+    await user.click(second.getByText('2024/25'));
+    await user.keyboard('{Shift>}');
+    await user.click(second.getByText('2010/11'));
+    await user.keyboard('{/Shift}');
+    await user.click(screen.getByText('APPLY'));
+    const range = (start: number) => Array.from({length: 15}, (_, index) => start - index);
+    expect(onFilterChange.mock.calls[0][0]).toMatchObject({
+        allSeasons: true, seasonsGroups: [range(2025), range(2024)], competitions: ['GB1'],
+    });
+    await user.click(second.getByText('2011/12'));
+    expect(first.getByLabelText('2011/12')).toBeChecked();
+    expect(second.getByLabelText('2011/12')).not.toBeChecked();
+});
+
+it('selects and clears an inclusive range in the ordinary seasons grid', async () => {
+    const onFilterChange = vi.fn();
+    renderFilterBar({onFilterChange, filterState: {...createDefaultSearchFilterState(), seasons: []}});
+    fireEvent.click(screen.getByText('SEASONS'));
+    fireEvent.click(screen.getByLabelText('2011/12'));
+    fireEvent.click(screen.getByLabelText('2025/26'), {shiftKey: true});
+    fireEvent.click(screen.getByText('APPLY'));
+    expect(onFilterChange.mock.calls[0][0].seasons).toHaveLength(15);
+    fireEvent.click(screen.getByLabelText('2011/12'));
+    fireEvent.click(screen.getByLabelText('2024/25'), {shiftKey: true});
+    fireEvent.click(screen.getByText('APPLY'));
+    expect(onFilterChange.mock.calls[1][0].seasons).toEqual([2025]);
 });

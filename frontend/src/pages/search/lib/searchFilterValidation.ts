@@ -8,6 +8,15 @@ import {SearchFilterState} from "../../../types/SearchFilterState";
  */
 export const validateSearchFilters = (filterState: SearchFilterState): string[] => {
     const errors: string[] = [];
+    for (const [label, groups] of [
+        ['Clubs played for', filterState.clubsPlayedForGroups],
+        ['Clubs played against', filterState.clubsPlayedAgainstGroups],
+        ['Competitions', filterState.competitionsGroups],
+        ['Seasons', filterState.statScope === StatScope.SEASON ? undefined : filterState.seasonsGroups],
+    ] as const) {
+        const empty = groups?.findIndex(group => group.length === 0);
+        if (empty !== undefined && empty !== -1) errors.push(label + ' — add a selection to group ' + (empty + 1) + ' or remove it.');
+    }
 
     if (filterState.minAge !== undefined && filterState.maxAge !== undefined && filterState.minAge > filterState.maxAge) {
         errors.push("Max age should be greater than or equal to Min age");

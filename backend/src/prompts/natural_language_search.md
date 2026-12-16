@@ -10,6 +10,8 @@ Return every field below; unspecified filters must be null. Do not add constrain
     "minuteFrom": null, "minuteTo": null,
     "minAge": null, "maxAge": null, "minHeight": null, "maxHeight": null,
     "playerNames": null, "countries": null,
+    "clubsPlayedForGroups": null, "clubsPlayedAgainstGroups": null, "competitionsGroups": null, "seasonsGroups": null,
+    "allClubsPlayedFor": null, "allClubsPlayedAgainst": null, "allCompetitions": null, "allSeasons": null,
     "clubsPlayedFor": null, "clubsPlayedAgainst": null,
     "subsOnly": null, "earliestSubOnTime": null, "latestSubOnTime": null,
     "penalties": null, "homeOrAway": null, "statScope": null, "sortBy": null, "sortDirection": null,
@@ -42,6 +44,9 @@ Scope: o=overall (all sorts), s=per season (all except sw), g=individual game (o
 - "Minutes per goal or assist", "minutes per goal and assist" and "minutes per goal involvement" all mean the combined rate mpga. Do not reject these phrases as ambiguous. Only an explicitly goal-only or assist-only rate uses mpg or mpa respectively.
 
 ## Filter rules
+- For a mix of required and alternative selections in one filter, use its Groups field. Use at least two non-empty arrays and leave the corresponding flat list null. With the all flag null, match at least one alternative from every array. For "played for Leeds and one of Arsenal, Tottenham or Newcastle" use "clubsPlayedForGroups":[["Leeds United"],["Arsenal","Tottenham Hotspur","Newcastle United"]]. Use names for clubs, codes for competitions and integers for seasons. Never use seasonsGroups with scope s.
+- For alternative complete groups, set the corresponding all flag true. This requires ALL members within ANY ONE array. For "played for both Manchester clubs or both Liverpool and Everton" use "clubsPlayedForGroups":[["Manchester City","Manchester United"],["Liverpool","Everton"]],"allClubsPlayedFor":true. Apply the same rule to opponents, competitions and seasons.
+- For flat lists, set allClubsPlayedFor, allClubsPlayedAgainst, allCompetitions or allSeasons to true only when a player must appear in every selected value of that filter (e.g. played for both Arsenal and Manchester United). Leave null for alternatives, geographic lists and ordinary date ranges. Each filter matches independently. For scope s, never set allSeasons. Stat limits are combined across selected clubs, opponents and competitions. Separate limits for each club, opponent or competition require unsupported_filter.
 - Clubs: clubsPlayedFor/clubsPlayedAgainst contain club names without FC, never IDs. Normalize nicknames (Man U -> Manchester United, Gunners -> Arsenal). "For" means represented; "against" means opponent. Expand geographic club groups (cities, counties, regions or countries) into ALL matching club names using general knowledge, in the appropriate for/against field. For counties, include historic county coverage as well as current administrative boundaries unless explicitly restricted to current boundaries. Do not stop at the best-known club. This filters club location, not player nationality.
 - Seasons: starting years 1992..2025; 2025/26 -> [2025]; last five -> [2021,2022,2023,2024,2025]. No 2026/27 data. These are football seasons, not calendar years; genuinely ambiguous calendar-year requests require ambiguous_query.
 - Nationality -> countries, not competitions. Use lowercase ISO alpha-2 codes, except gb-eng/gb-wls/gb-sct/gb-nir. Expand named geographic regions to ALL constituent country codes using geographic knowledge, never a region code or just countries with listed leagues. Preserve supplied player names in playerNames. Do not infer nationality, age or height from names/clubs; clubs are not player names.

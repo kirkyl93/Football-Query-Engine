@@ -2,6 +2,15 @@ import {Country} from "../data/Countries";
 import {HomeOrAwayOptions, PenaltyOptions, SortOptions, StatScope} from "./SearchOptions";
 
 export interface SearchFilterState {
+    seasonsGroups?: number[][];
+    competitionsGroups?: string[][];
+    clubsPlayedForGroups?: number[][];
+    clubsPlayedAgainstGroups?: number[][];
+    // All flags apply within each group. Requiring every member makes the groups alternatives.
+    allSeasons?: boolean;
+    allCompetitions?: boolean;
+    allClubsPlayedFor?: boolean;
+    allClubsPlayedAgainst?: boolean;
     seasons: number[];
     competitions: string[];
     positions: string[];

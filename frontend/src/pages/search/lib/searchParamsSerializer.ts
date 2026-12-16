@@ -18,8 +18,26 @@ export const filterStateToSearchParams = (filterState: SearchFilterState): URLSe
             }
         }
     }
-    addParam(UrlFilters.SEASONS, filterState.seasons.join(','));
-    addParam(UrlFilters.COMPETITIONS, filterState.competitions.join(','));
+    // Pipes separate groups and commas separate members. The mode determines which must all match.
+    const addSelection = <T extends number | string>(key: UrlFilters, mode: UrlFilters,
+        values: T[], all?: boolean, groups?: T[][]) => {
+        if (groups && groups.length > 1) {
+            addParam(key, groups.map(group => group.join(',')).join('|'));
+            addParam(mode, all ? 'anygroups' : 'groups');
+        } else {
+            addParam(key, values);
+            if (all && values.length > 1) addParam(mode, 'all');
+        }
+    };
+    const perSeason = filterState.statScope === StatScope.SEASON;
+    addSelection(UrlFilters.SEASONS, UrlFilters.SEASONS_MODE, filterState.seasons,
+        !perSeason && filterState.allSeasons, perSeason ? undefined : filterState.seasonsGroups);
+    addSelection(UrlFilters.COMPETITIONS, UrlFilters.COMPETITIONS_MODE, filterState.competitions,
+        filterState.allCompetitions, filterState.competitionsGroups);
+    addSelection(UrlFilters.CLUBS_PLAYED_FOR, UrlFilters.CLUBS_PLAYED_FOR_MODE, filterState.clubsPlayedFor,
+        filterState.allClubsPlayedFor, filterState.clubsPlayedForGroups);
+    addSelection(UrlFilters.CLUBS_PLAYED_AGAINST, UrlFilters.CLUBS_PLAYED_AGAINST_MODE, filterState.clubsPlayedAgainst,
+        filterState.allClubsPlayedAgainst, filterState.clubsPlayedAgainstGroups);
     addParam(UrlFilters.POSITIONS, filterState.positions.join(','));
     addParam(UrlFilters.MINUTE_FROM, filterState.minuteFrom);
     addParam(UrlFilters.MINUTE_TO, filterState.minuteTo);
@@ -29,8 +47,6 @@ export const filterStateToSearchParams = (filterState: SearchFilterState): URLSe
     addParam(UrlFilters.MAXIMUM_HEIGHT, filterState.maxHeight);
     addParam(UrlFilters.PLAYER_NAMES, filterState.playerNames);
     addParam(UrlFilters.PLAYER_COUNTRIES, filterState.playerCountries.map(country => country.code));
-    addParam(UrlFilters.CLUBS_PLAYED_FOR, filterState.clubsPlayedFor);
-    addParam(UrlFilters.CLUBS_PLAYED_AGAINST, filterState.clubsPlayedAgainst);
     if (filterState.subsOnly) {
         addParam(UrlFilters.SUBS_ONLY, 1);
         addParam(UrlFilters.EARLIEST_SUB_ON_TIME, filterState.earliestSubOnTime);

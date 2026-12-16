@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultSearchFilterState } from './defaultSearchFilter';
 import {
+    competitionsTitle,
     constructSearchTitle,
     constructSearchTitleParts,
     minsTitle,
@@ -27,19 +28,19 @@ describe('seasonsTitle', () => {
 
     it('collapses consecutive seasons to a range', () => {
         expect(seasonsTitle({...createDefaultSearchFilterState(), seasons: [2025, 2023, 2024]})).toBe(
-            '2023/24–2025/26',
+            'any season 2023/24–2025/26',
         );
     });
 
     it('lists non-consecutive seasons', () => {
         expect(seasonsTitle({...createDefaultSearchFilterState(), seasons: [2025, 2023]})).toBe(
-            '2023/24, 2025/26',
+            '2023/24 OR 2025/26',
         );
     });
 
     it('collapses ten or more non-consecutive seasons to a count', () => {
         const seasons = Array.from({length: 10}, (_, i) => 2000 + i * 2);
-        expect(seasonsTitle({...createDefaultSearchFilterState(), seasons})).toBe('10 seasons');
+        expect(seasonsTitle({...createDefaultSearchFilterState(), seasons})).toBe('any of 10 seasons');
     });
 
     it('does not mutate the input seasons array', () => {
@@ -237,7 +238,7 @@ describe('constructSearchTitle', () => {
             statScope: StatScope.GAME,
         });
         expect(title).toBe(
-            'Top scorers: per-game stats, Premier League + Champions League, 2023/24–2025/26, ' +
+            'Top scorers: per-game stats, Premier League OR Champions League, any season 2023/24–2025/26, ' +
             'Forward or Winger, aged 20+, up to 185 cm, Kylian Mbappé or Erling Haaland, ' +
             'excluding penalties, away matches',
         );
@@ -268,4 +269,19 @@ it('describes least rankings and zero-goal totals without changing the ranking s
     expect(sortCriteriaTitle(state)).toContain('100');
     expect(sortByTitle({...state, sortBy: SortOptions.GOALS, sortDirection: 'asc'})).toBe('Fewest goals');
     expect(sortByTitle({...state, sortBy: SortOptions.MINUTES_PER_GOAL, sortDirection: 'desc'})).toBe('Most minutes per goal');
+});
+
+it('distinguishes required competitions and seasons from alternatives', () => {
+    const state = {...createDefaultSearchFilterState(), allCompetitions: true, allSeasons: true,
+        competitions: ['GB1', 'CL'], seasons: [2023, 2024, 2025]};
+    expect(competitionsTitle(state)).toBe('Premier League AND Champions League');
+    expect(seasonsTitle(state)).toBe('every season 2023/24–2025/26');
+    expect(seasonsTitle({...state, seasons: [2023, 2025]})).toBe('2023/24 AND 2025/26');
+});
+
+it('keeps alternative seasons and competitions inside their required groups', () => {
+    const state = {...createDefaultSearchFilterState(),
+        competitionsGroups: [['GB1'], ['ES1', 'CL']], seasonsGroups: [[2020, 2021], [2024, 2025]]};
+    expect(competitionsTitle(state)).toBe('Premier League AND (La Liga OR Champions League)');
+    expect(seasonsTitle(state)).toBe('(2020/21 OR 2021/22) AND (2024/25 OR 2025/26)');
 });

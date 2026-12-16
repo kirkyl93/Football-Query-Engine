@@ -6,6 +6,14 @@ import {HomeOrAwayOptions, PenaltyOptions, SortOptions, StatScope} from "../type
 
 /** Mirrors the backend FilterProposal JSON contract. */
 export interface NaturalLanguageFilterProposal {
+    seasonsGroups?: number[][];
+    competitionsGroups?: string[][];
+    clubsPlayedForGroups?: string[][];
+    clubsPlayedAgainstGroups?: string[][];
+    allSeasons?: boolean;
+    allCompetitions?: boolean;
+    allClubsPlayedFor?: boolean;
+    allClubsPlayedAgainst?: boolean;
     seasons?: number[];
     competitions?: string[];
     positions?: string[];
@@ -84,14 +92,28 @@ export async function naturalLanguageFiltersToSearchState(
     proposal: NaturalLanguageFilterProposal,
     signal?: AbortSignal,
 ): Promise<SearchFilterState> {
-    const [clubsPlayedFor, clubsPlayedAgainst] = await Promise.all([
-        resolveClubNames(proposal.clubsPlayedFor, signal),
-        resolveClubNames(proposal.clubsPlayedAgainst, signal),
+    async function resolveSelection(names?: string[], groups?: string[][], requireEvery = false) {
+        if (!groups) return {values: await resolveClubNames(names, signal)};
+        const resolved = await Promise.all(groups.map(group => resolveClubNames(group, signal, requireEvery)));
+        if (resolved.some(group => !group.length)) {
+            throw new Error("Couldn't identify a club in one of the groups. Try using full club names.");
+        }
+        return {values: [...new Set(resolved.flat())], groups: resolved};
+    }
+    const [playedFor, playedAgainst] = await Promise.all([
+        resolveSelection(proposal.clubsPlayedFor, proposal.clubsPlayedForGroups, proposal.allClubsPlayedFor),
+        resolveSelection(proposal.clubsPlayedAgainst, proposal.clubsPlayedAgainstGroups, proposal.allClubsPlayedAgainst),
     ]);
     const countryCodes = new Set((proposal.countries ?? []).map(code => code.trim().toLowerCase()));
     return {
-        seasons: proposal.seasons ?? [],
-        competitions: proposal.competitions ?? [],
+        allSeasons: proposal.allSeasons,
+        allCompetitions: proposal.allCompetitions,
+        allClubsPlayedFor: proposal.allClubsPlayedFor,
+        allClubsPlayedAgainst: proposal.allClubsPlayedAgainst,
+        seasons: proposal.seasonsGroups?.flat() ?? proposal.seasons ?? [],
+        seasonsGroups: proposal.seasonsGroups,
+        competitions: proposal.competitionsGroups?.flat() ?? proposal.competitions ?? [],
+        competitionsGroups: proposal.competitionsGroups,
         positions: proposal.positions ?? [],
         minuteFrom: proposal.minuteFrom,
         minuteTo: proposal.minuteTo,
@@ -101,8 +123,10 @@ export async function naturalLanguageFiltersToSearchState(
         maxHeight: proposal.maxHeight,
         playerNames: proposal.playerNames ?? [],
         playerCountries: countries.filter(country => countryCodes.has(country.code.toLowerCase())),
-        clubsPlayedFor,
-        clubsPlayedAgainst,
+        clubsPlayedFor: playedFor.values,
+        clubsPlayedForGroups: playedFor.groups,
+        clubsPlayedAgainst: playedAgainst.values,
+        clubsPlayedAgainstGroups: playedAgainst.groups,
         subsOnly: proposal.subsOnly ?? false,
         earliestSubOnTime: proposal.subsOnly ? proposal.earliestSubOnTime : undefined,
         latestSubOnTime: proposal.subsOnly ? proposal.latestSubOnTime : undefined,
@@ -126,7 +150,7 @@ export async function naturalLanguageFiltersToSearchState(
     };
 }
 
-async function resolveClubNames(names: string[] = [], signal?: AbortSignal): Promise<number[]> {
+async function resolveClubNames(names: string[] = [], signal?: AbortSignal, requireEvery = false): Promise<number[]> {
     const ids = await Promise.all(names.map(async name => {
         const searchName = name.trim().split(/\s+/).filter(word => !/^f\.?c\.?$/i.test(word)).join(" ");
         if (!searchName) {
@@ -146,6 +170,9 @@ async function resolveClubNames(names: string[] = [], signal?: AbortSignal): Pro
         }
         return matches[0].club_id;
     }));
+    if (requireEvery && ids.includes(null)) {
+        throw new Error("Couldn't identify every required club. Try using full club names.");
+    }
     return [...new Set(ids.filter((id): id is number => id !== null))];
 }
 

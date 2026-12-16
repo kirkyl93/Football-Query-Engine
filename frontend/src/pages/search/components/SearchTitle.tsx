@@ -1,12 +1,20 @@
 import React, {useMemo} from "react";
 import {SearchFilterState} from "../../../types/SearchFilterState";
-import {constructSearchTitleParts} from "../lib/searchTitleBuilders";
+import {clubsTitle, constructSearchTitleParts} from "../lib/searchTitleBuilders";
 import TitleClubBadges from "../../../components/TitleClubBadges";
 import styles from "./SearchTitle.module.css";
 
 interface SearchTitleProps {
     filterState: SearchFilterState;
     compact?: boolean;
+}
+
+function ClubClause({label, ids, all, groups}: {label: string; ids: number[]; all?: boolean; groups?: number[][]}) {
+    if (!ids.length) return null;
+    const description = label + " " + clubsTitle(ids, all, groups);
+    return <li className={styles.clubs} aria-label={description} title={description}>
+        <TitleClubBadges label={label} clubIds={ids} separator="" operator={all ? "AND" : "OR"} groups={groups}/>
+    </li>;
 }
 
 const SearchTitle: React.FC<SearchTitleProps> = (
@@ -20,12 +28,10 @@ const SearchTitle: React.FC<SearchTitleProps> = (
             {compact ? <p className={styles.headline}>{headline}</p> : <h1 className={styles.headline}>{headline}</h1>}
             <ul className={styles.filters} aria-label="Applied filters">
                 {filters.map((filter, index) => <li key={`${index}-${filter}`}>{filter}</li>)}
-                {filterState.clubsPlayedFor.length > 0 && <li>
-                    <TitleClubBadges label="playing for" clubIds={filterState.clubsPlayedFor} separator="" />
-                </li>}
-                {filterState.clubsPlayedAgainst.length > 0 && <li>
-                    <TitleClubBadges label="playing against" clubIds={filterState.clubsPlayedAgainst} separator="" />
-                </li>}
+                <ClubClause label="playing for" ids={filterState.clubsPlayedFor}
+                    all={filterState.allClubsPlayedFor} groups={filterState.clubsPlayedForGroups}/>
+                <ClubClause label="playing against" ids={filterState.clubsPlayedAgainst}
+                    all={filterState.allClubsPlayedAgainst} groups={filterState.clubsPlayedAgainstGroups}/>
             </ul>
         </div>
     );

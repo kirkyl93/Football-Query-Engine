@@ -1,0 +1,120 @@
+.toggle {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    padding: 8px 0;
+    font-size: 13px;
+}
+
+.toggle button {
+    background: var(--color-surface);
+    color: var(--color-ink);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 5px;
+    padding: 7px 8px;
+    font: inherit;
+    cursor: pointer;
+}
+
+.toggle button[aria-pressed="true"] {
+    background: #14532d;
+    border-color: #14532d;
+    color: white;
+    font-weight: 600;
+}
+
+.toggle button:focus-visible {
+    outline: 2px solid #15803d;
+    outline-offset: 2px;
+}
+
+.editor {
+    font-size: 13px;
+    margin-bottom: 12px;
+}
+
+.editor p {
+    margin: 2px 0 10px;
+    color: var(--color-muted);
+}
+
+.group {
+    padding: 10px;
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 7px;
+}
+
+.header, .connector {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.header button, .add {
+    color: #14532d;
+    background: transparent;
+    font: inherit;
+    border: 0;
+    padding: 4px 0;
+    cursor: pointer;
+}
+
+.add {
+    margin-top: 8px;
+    font-weight: 600;
+}
+
+.add:disabled {
+    color: var(--color-muted);
+    cursor: default;
+}
+
+.connector {
+    color: #14532d;
+    font-size: 11px;
+    font-weight: 700;
+    margin: 6px 0;
+}
+
+.connector::before, .connector::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--color-border-subtle);
+}
+
+.group select {
+    box-sizing: border-box;
+    width: 100%;
+    font: inherit;
+    padding: 7px;
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 4px;
+}
+
+.choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 6px;
+}
+
+.choices button {
+    font: inherit;
+    border: 0;
+    border-radius: 5px;
+    padding: 5px 8px;
+    background: #e7f5ec;
+    color: #14532d;
+    cursor: pointer;
+}
+
+.suggestion {
+    width: 100%;
+    border: none;
+    background: white;
+    font: inherit;
+    text-align: left;
+}

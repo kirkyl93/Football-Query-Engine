@@ -27,14 +27,45 @@ describe("naturalLanguageFiltersToSearchState", () => {
             "chelsea": [{club_id: 631, name: "Chelsea FC"}],
         });
         const state = await naturalLanguageFiltersToSearchState({
-            clubsPlayedFor: ["Manchester United", "Arsenal FC"],
+            clubsPlayedFor: ["Manchester United", "Arsenal FC"], allClubsPlayedFor: true,
             clubsPlayedAgainst: ["Chelsea FC"],
         });
         expect(state.clubsPlayedFor).toEqual([985, 11]);
         expect(state.clubsPlayedAgainst).toEqual([631]);
         const params = filterStateToSearchParams(state);
+        expect(params.get("clubspfmode")).toBe("all");
         expect(params.get("clubspf")).toBe("985,11");
         expect(params.get("clubspa")).toBe("631");
+    });
+
+    it("keeps alternatives grouped while resolving club names", async () => {
+        mockClubLookup({
+            "leeds united": [{club_id: 399, name: "Leeds United"}],
+            "arsenal": [{club_id: 11, name: "Arsenal FC"}],
+            "tottenham": [{club_id: 148, name: "Tottenham Hotspur"}],
+        });
+        const state = await naturalLanguageFiltersToSearchState({
+            clubsPlayedForGroups: [["Leeds United"], ["Arsenal", "Tottenham"]],
+        });
+        expect(state.clubsPlayedForGroups).toEqual([[399], [11, 148]]);
+        expect(filterStateToSearchParams(state).get("clubspf")).toBe("399|11,148");
+    });
+
+    it("preserves required pairs and refuses to drop an unresolved member", async () => {
+        mockClubLookup({
+            "manchester city": [{club_id: 281, name: "Manchester City"}],
+            "manchester united": [{club_id: 985, name: "Manchester United"}],
+            "liverpool": [{club_id: 31, name: "Liverpool FC"}],
+            "everton": [{club_id: 29, name: "Everton FC"}],
+        });
+        const proposal = {allClubsPlayedFor: true, clubsPlayedForGroups: [
+            ["Manchester City", "Manchester United"], ["Liverpool", "Everton"],
+        ]};
+        const params = filterStateToSearchParams(await naturalLanguageFiltersToSearchState(proposal));
+        expect(params.get("clubspfmode")).toBe("anygroups");
+        expect(params.get("clubspf")).toBe("281,985|31,29");
+        proposal.clubsPlayedForGroups[1][1] = "Unknown club";
+        await expect(naturalLanguageFiltersToSearchState(proposal)).rejects.toThrow("every required club");
     });
 
     it("trims club names and deduplicates club IDs", async () => {

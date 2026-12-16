@@ -2,8 +2,8 @@ use crate::competitions::Competition;
 use crate::countries::Country;
 use crate::services::base_query_builder::{BaseQueryMethods, escape_like_pattern};
 use crate::services::player::models::{
-    AgeRange, HeightRange, HomeAwayOption, MinuteWindow, Pagination, PenaltyOption,
-    ProcessedSearchParams, SubFilter,
+    AgeRange, HeightRange, HomeAwayOption, MatchRule, MinuteWindow, Pagination, PenaltyOption,
+    ProcessedSearchParams, RequiredMatches, SubFilter,
 };
 use crate::services::player::player_enums::PlayerSubPosition;
 use sqlx::{Postgres, QueryBuilder};
@@ -15,12 +15,92 @@ pub enum TotalsKind {
     PerSeason,
 }
 
+// Match each dimension independently within the rows that passed WHERE.
+fn add_rule<T, U>(
+    query: &mut QueryBuilder<Postgres>,
+    column: &'static str,
+    rule: &Option<MatchRule<T>>,
+    bind: impl Fn(&T) -> U,
+) where
+    Vec<U>: for<'q> sqlx::Encode<'q, Postgres> + sqlx::Type<Postgres>,
+{
+    match rule {
+        Some(MatchRule::All(count)) => {
+            query
+                .push(" AND COUNT(DISTINCT ")
+                .push(column)
+                .push(") = ")
+                .push_bind(*count);
+        }
+        Some(MatchRule::AllGroups(groups)) => {
+            for group in groups {
+                query
+                    .push(" AND BOOL_OR(")
+                    .push(column)
+                    .push(" = ANY(")
+                    .push_bind(group.iter().map(&bind).collect::<Vec<_>>())
+                    .push("))");
+            }
+        }
+        Some(MatchRule::AnyGroup(groups)) => {
+            // Only count distinct members of this group. Extra appearances for
+            // another group still contribute to the player's combined stats.
+            query.push(" AND (FALSE");
+            for group in groups.iter().filter(|group| !group.is_empty()) {
+                query
+                    .push(" OR COUNT(DISTINCT ")
+                    .push(column)
+                    .push(") FILTER (WHERE ")
+                    .push(column)
+                    .push(" = ANY(")
+                    .push_bind(group.iter().map(&bind).collect::<Vec<_>>())
+                    .push(")) = ")
+                    .push_bind(group.len() as i64);
+            }
+            query.push(")");
+        }
+        None => {}
+    }
+}
+
+pub enum MatchSource {
+    Direct,
+    Minute,
+    QualifyingSeasons,
+}
+
 pub trait PlayerFilterMethods {
+    fn require_matches(&mut self, required: &RequiredMatches, source: MatchSource) -> &mut Self;
     fn add_player_filters(&mut self, params: &ProcessedSearchParams) -> &mut Self;
     fn add_player_pagination(&mut self, pagination: Option<Pagination>) -> &mut Self;
 }
 
 impl PlayerFilterMethods for QueryBuilder<Postgres> {
+    fn require_matches(&mut self, required: &RequiredMatches, source: MatchSource) -> &mut Self {
+        let [club, opponent, season, competition] = match source {
+            MatchSource::Direct => [
+                "a.player_club_id",
+                "CASE WHEN a.player_club_id = g.home_club_id THEN g.away_club_id ELSE g.home_club_id END",
+                "g.season",
+                "a.competition_id",
+            ],
+            MatchSource::Minute => ["a.club_id", "a.opponent_id", "a.season", "a.competition_id"],
+            MatchSource::QualifyingSeasons => {
+                ["club_id", "opponent_id", "ps.season", "competition_id"]
+            }
+        };
+        add_rule(self, club, &required.clubs, |id| *id);
+        add_rule(self, opponent, &required.opponents, |id| *id);
+        add_rule(self, season, &required.seasons, |id| *id);
+        add_rule(
+            self,
+            competition,
+            &required.competitions,
+            Competition::competition_code,
+        );
+        self
+    }
+
     fn add_player_filters(&mut self, params: &ProcessedSearchParams) -> &mut Self {
         if !params.player_ids.is_empty() {
             self.push(" AND a.player_id = ANY(")
@@ -333,7 +413,8 @@ impl PlayerMinuteFilterMethods for QueryBuilder<Postgres> {
         self.push(
             "
         WITH games_minute_appearance_filter AS
-        (SELECT a.player_id, a.player_name, p.image_url, p.country_of_citizenship, p.sub_position, c.club_id, g.game_id, g.season,",
+        (SELECT a.player_id, a.player_name, p.image_url, p.country_of_citizenship, p.sub_position, c.club_id, g.game_id, g.season, g.competition_id,
+            CASE WHEN c.club_id = g.home_club_id THEN g.away_club_id ELSE g.home_club_id END AS opponent_id,",
         )
         .add_all_minute_filters(params.minute_window)
         .push(
@@ -537,7 +618,14 @@ impl AggregateFilterMethods for QueryBuilder<Postgres> {
     ) -> &mut Self {
         let t = &params.thresholds;
         let combined = format!("({goals}) + SUM(a.assists)");
-        self.push(" HAVING 1 = 1");
+        self.push(" HAVING 1 = 1").require_matches(
+            &params.required,
+            if params.has_minute_filter() {
+                MatchSource::Minute
+            } else {
+                MatchSource::Direct
+            },
+        );
         for (expression, min, max) in [
             ("COUNT(*)", t.min_appearances, t.max_appearances),
             (goals, t.min_goals, t.max_goals),
