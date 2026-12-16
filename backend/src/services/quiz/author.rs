@@ -138,6 +138,7 @@ pub(super) fn configure(config: &mut web::ServiceConfig) {
             .app_data(web::JsonConfig::default().limit(16384))
             .route("/login", web::post().to(login))
             .route("/session", web::get().to(session))
+            .route("/calendar", web::get().to(calendar))
             .route("/logout", web::post().to(logout))
             .route("/preview", web::post().to(preview))
             .route("/score", web::post().to(score))
@@ -176,6 +177,30 @@ async fn session(
     let owner = owner.ok_or(UNAUTHORIZED)?;
     let _session = owner.authorize(&request).await?;
     Ok(ok(json!({})))
+}
+
+async fn calendar(
+    owner: Option<web::Data<Owner>>,
+    request: HttpRequest,
+    pool: web::Data<PgPool>,
+) -> QuizResult<HttpResponse> {
+    let owner = owner.ok_or(UNAUTHORIZED)?;
+    drop(owner.authorize(&request).await?);
+    // Match the publication cutoff and the slot used by both scheduling handlers.
+    let (today, weekly, career): (NaiveDate, Vec<NaiveDate>, Vec<NaiveDate>) =
+        sqlx::query_as(concat!(
+            "SELECT ",
+            current_quiz_date_sql!(),
+            ", ARRAY(SELECT quiz_date FROM game_quizzes WHERE day_slot = 1),
+               ARRAY(SELECT quiz_date FROM game_career_quizzes q WHERE day_slot = 1
+                     AND (EXISTS (SELECT FROM game_career_seasons WHERE quiz_id = q.quiz_id)
+                       OR EXISTS (SELECT FROM game_career_attempts WHERE quiz_id = q.quiz_id)))",
+        ))
+        .fetch_one(pool.as_ref())
+        .await?;
+    Ok(ok(
+        json!({"today": today, "weekly": weekly, "career": career}),
+    ))
 }
 
 async fn logout(owner: Option<web::Data<Owner>>, request: HttpRequest) -> QuizResult<HttpResponse> {
@@ -631,6 +656,13 @@ mod tests {
                 .configure(super::super::configure),
         )
         .await;
+        let req = test::TestRequest::get()
+            .uri("/quiz/owner/calendar")
+            .to_request();
+        assert_eq!(
+            test::call_service(&app, req).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
         for route in [
             "preview",
             "score",

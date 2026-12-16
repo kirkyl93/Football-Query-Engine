@@ -6,6 +6,7 @@ import {searchFiltersForApi} from "../../lib/SearchUrlUtils";
 import {OWNER_SESSION, quizRequest} from "./api";
 import type {Clue} from "./api";
 import {useSearchFiltersFromUrl} from "../search/hooks/useSearchFiltersFromUrl";
+import {ScheduleCalendar} from "./ScheduleCalendar";
 import {QuizTable} from "./QuizTable";
 import shared from "../../styles/shared.module.css";
 import styles from "./Games.module.css";
@@ -104,9 +105,11 @@ function CareerAuthor({owner}: {owner: string}) {
         setError("");
         setScheduled(undefined);
         try {
-            setScheduled(await quizRequest<{date: string; player: string}>("/owner/career/schedule", owner, {
+            const result = await quizRequest<{date: string; player: string}>("/owner/career/schedule", owner, {
                 player_id: player.id, date,
-            }));
+            });
+            setScheduled(result);
+            setDate("");
         } catch (reason) {
             setError((reason as Error).message);
         } finally {
@@ -120,6 +123,10 @@ function CareerAuthor({owner}: {owner: string}) {
             {open ? "Close scheduling" : "Set player"}
         </button>
         {open && <div className={styles.adminForm}>
+            <ScheduleCalendar owner={owner} game="career" label="Publication date (6 am UK time)"
+                value={date} saved={scheduled?.date} disabled={busy} onChange={next => {
+                    setDate(next); setScheduled(undefined); setError("");
+                }}/>
             <label className={styles.controlLabel} htmlFor="career-owner-player">Player</label>
             <PlayerSearchBar inputId="career-owner-player" placeHolderText="Find a player…" linkToPlayer={false} variant="inline"
                 disabled={busy} selectionName="full" onSelectPlayerId={(id, name) => {
@@ -127,12 +134,6 @@ function CareerAuthor({owner}: {owner: string}) {
                 }}/>
             {player && <form className={styles.adminForm} onSubmit={event => void submit(event)}>
                 <strong>{player.name}</strong>
-                <label className={styles.adminField}>
-                    Publication date (6 am UK time)
-                    <input type="date" value={date} required disabled={busy} onChange={event => {
-                        setDate(event.target.value); setScheduled(undefined);
-                    }}/>
-                </label>
                 <button className={buttonClass} type="submit" disabled={busy || !date || !!scheduled}>Schedule player</button>
             </form>}
             {scheduled && <p role="status">{scheduled.player} scheduled for <time dateTime={scheduled.date}>{scheduled.date}</time>.</p>}
@@ -214,6 +215,7 @@ export function QuizAuthor({searchType, query}: {searchType: string, query: stri
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        if (!date || saved || busy) return;
         clearPreview();
         const filters = searchFiltersForApi(new URLSearchParams(query));
         void run(async () => setPreview(await quizRequest<Preview>("/owner/preview", owner, {
@@ -238,11 +240,10 @@ export function QuizAuthor({searchType, query}: {searchType: string, query: stri
                                 onChange={event => setQuestion(event.target.value)}/>
                         </label>
                         <div className={styles.adminForm}>
-                            <label className={styles.adminField}>
-                                Publish date (UK)
-                                <input type="date" required value={date} disabled={busy}
-                                    onChange={event => setDate(event.target.value)}/>
-                            </label>
+                            <ScheduleCalendar owner={owner} game="weekly" label="Publish date (UK)"
+                                value={date} saved={saved} disabled={busy} onChange={next => {
+                                    setDate(next); clearPreview();
+                                }}/>
                             <label className={styles.adminField}>
                                 Result limit (optional)
                                 <input type="number" min="1" max="100" step="1" placeholder="No limit"
@@ -250,7 +251,7 @@ export function QuizAuthor({searchType, query}: {searchType: string, query: stri
                                     onChange={event => setResultLimit(event.target.value)}/>
                             </label>
                         </div>
-                        <button type="submit" className={buttonClass} disabled={busy}>Preview quiz</button>
+                        <button type="submit" className={buttonClass} disabled={busy || !date || !!saved}>Preview quiz</button>
                     </form>
                     {preview && (
                         <section className={styles.authorPreview}>
@@ -281,6 +282,7 @@ export function QuizAuthor({searchType, query}: {searchType: string, query: stri
                                             id: preview.id, wrong_guess_penalty: override,
                                         });
                                         setSaved(result.date);
+                                        setDate("");
                                     })}>Schedule quiz</button>
                                 </div>
                             </div>
