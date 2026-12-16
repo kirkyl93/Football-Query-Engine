@@ -187,19 +187,20 @@ async fn calendar(
     let owner = owner.ok_or(UNAUTHORIZED)?;
     drop(owner.authorize(&request).await?);
     // Match the publication cutoff and the slot used by both scheduling handlers.
-    let (today, weekly, career): (NaiveDate, Vec<NaiveDate>, Vec<NaiveDate>) =
+    let (today, weekly, career, players): (NaiveDate, Vec<NaiveDate>, Vec<NaiveDate>, Vec<i32>) =
         sqlx::query_as(concat!(
-            "SELECT ",
+            "WITH booked AS (",
+            booked_career_quizzes_sql!(),
+            ") SELECT ",
             current_quiz_date_sql!(),
             ", ARRAY(SELECT quiz_date FROM game_quizzes WHERE day_slot = 1),
-               ARRAY(SELECT quiz_date FROM game_career_quizzes q WHERE day_slot = 1
-                     AND (EXISTS (SELECT FROM game_career_seasons WHERE quiz_id = q.quiz_id)
-                       OR EXISTS (SELECT FROM game_career_attempts WHERE quiz_id = q.quiz_id)))",
+               ARRAY(SELECT quiz_date FROM booked WHERE day_slot = 1),
+               ARRAY(SELECT DISTINCT player_id FROM booked)",
         ))
         .fetch_one(pool.as_ref())
         .await?;
     Ok(ok(
-        json!({"today": today, "weekly": weekly, "career": career}),
+        json!({"today": today, "weekly": weekly, "career": career, "careerPlayerIds": players}),
     ))
 }
 

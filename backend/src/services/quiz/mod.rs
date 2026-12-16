@@ -5,6 +5,15 @@ macro_rules! current_quiz_date_sql {
     };
 }
 
+// Empty slots without clues or attempts can still be reused.
+macro_rules! booked_career_quizzes_sql {
+    () => {
+        "SELECT q.quiz_date, q.day_slot, q.player_id FROM game_career_quizzes q
+         WHERE EXISTS (SELECT FROM game_career_seasons WHERE quiz_id = q.quiz_id)
+            OR EXISTS (SELECT FROM game_career_attempts WHERE quiz_id = q.quiz_id)"
+    };
+}
+
 mod author;
 mod career;
 mod play;

@@ -156,6 +156,26 @@ pub(super) async fn schedule(pool: &PgPool, input: ScheduleInput) -> QuizResult<
         None
     };
     let mut tx = pool.begin().await?;
+    // Serialize bookings for this player across dates. A separate statement
+    // after the lock sees any booking committed while we were waiting.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('game_career_quizzes'), $1)")
+        .bind(input.player_id)
+        .execute(&mut *tx)
+        .await?;
+    let booked: bool = sqlx::query_scalar(concat!(
+        "WITH booked AS (",
+        booked_career_quizzes_sql!(),
+        ") SELECT EXISTS (SELECT FROM booked WHERE player_id = $1)",
+    ))
+    .bind(input.player_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if booked {
+        return Err(QuizError(
+            StatusCode::CONFLICT,
+            "This player has already been scheduled for Guess the Player.",
+        ));
+    }
     let id: i32 = sqlx::query_scalar(concat!(
         "INSERT INTO game_career_quizzes
             (quiz_date, day_slot, player_id, player_name, date_of_birth, height_cm, country_code,

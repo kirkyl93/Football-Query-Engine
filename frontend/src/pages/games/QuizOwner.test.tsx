@@ -10,7 +10,7 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-const calendar = {today: "2099-10-01", weekly: ["2099-10-04"], career: ["2099-11-01"]};
+const calendar = {today: "2099-10-01", weekly: ["2099-10-04"], career: ["2099-11-01"], careerPlayerIds: [41]};
 
 function search() {
     render(<MemoryRouter><QuizAuthor searchType="totals" query="?comps=GB1&ming=5&page=9"/></MemoryRouter>);
@@ -104,7 +104,10 @@ it("lets a signed-in owner select a player and schedule the career quiz", async 
         const path = new URL(String(url)).pathname;
         if (path.endsWith("/session")) return Response.json({});
         if (path.endsWith("/calendar")) return Response.json(calendar);
-        if (path === "/players") return Response.json([{player_id: 42, first_name: "Alex", last_name: "Example"}]);
+        if (path === "/players") return Response.json([
+            {player_id: 41, first_name: "Alex", last_name: "Example"},
+            {player_id: 42, first_name: "Alex", last_name: "Example"},
+        ]);
         if (path.endsWith("/career/schedule")) {
             expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer owner-token");
             expect(JSON.parse(String(init?.body))).toEqual({player_id: 42, date: "2099-10-05"});
@@ -120,12 +123,20 @@ it("lets a signed-in owner select a player and schedule the career quiz", async 
     expect(screen.getByRole("button", {name: "1 November 2099, scheduled"})).toBeDisabled();
     await user.click(screen.getByRole("button", {name: "Previous month"}));
     await user.type(screen.getByRole("combobox", {name: "Player"}), "Alex");
-    await user.click(await screen.findByRole("option", {name: /Alex Example/}));
+    const used = await screen.findByRole("option", {name: /Already scheduled/});
+    expect(used).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Enter}");
+    await user.click(used);
+    expect(screen.queryByRole("button", {name: "Schedule player"})).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", {name: "Alex Example"}));
     expect(screen.getByText("Alex Example", {selector: "strong"})).toBeVisible();
     await user.click(screen.getByRole("button", {name: "5 October 2099"}));
     await user.click(screen.getByRole("button", {name: "Schedule player"}));
     expect(await screen.findByRole("status")).toHaveTextContent("Alex Example scheduled for 2099-10-05.");
     expect(screen.getByRole("button", {name: "5 October 2099, scheduled"})).toBeDisabled();
+    expect(screen.queryByRole("button", {name: "Schedule player"})).not.toBeInTheDocument();
+    await user.type(screen.getByRole("combobox", {name: "Player"}), "Alex");
+    expect(await screen.findAllByRole("option", {name: /Already scheduled/})).toHaveLength(2);
     expect(request).toHaveBeenCalledWith(expect.stringMatching(/\/quiz\/owner\/career\/schedule$/),
         expect.objectContaining({method: "POST"}));
 });
