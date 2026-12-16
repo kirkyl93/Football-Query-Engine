@@ -1,27 +1,28 @@
+use super::individual_limits::IndividualLimits;
 use crate::services::errors::db_list_result;
 use crate::services::player::models::{
     ProcessedSearchParams, SearchParams, SortDirection, SortOption, StatScope,
 };
 use crate::services::player::player_query_builder::{
-    AggregateFilterMethods, PlayerFilterMethods, PlayerMinuteFilterMethods, TotalsKind,
-    get_goals_calculation,
+    AggregateFilterMethods, MatchSource, PlayerFilterMethods, PlayerMinuteFilterMethods,
+    TotalsKind, get_goals_calculation,
 };
 use crate::services::player::sql_models::PlayerSearchResult;
 use actix_web::{HttpResponse, get, web};
 use sqlx::{PgPool, Postgres, QueryBuilder};
 
-/// Whether aggregates read the precomputed table or the minute-filtered CTE.
+/// Prepared rows come from minute filtering or individual qualification.
 /// The CTE already folds double-yellow reds into `red_cards`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AppearancesSource {
     Direct,
-    FromEvents,
+    Prepared,
 }
 
 impl AppearancesSource {
     fn red_cards_sum(&self) -> &'static str {
         match self {
-            AppearancesSource::FromEvents => "SUM(a.red_cards)",
+            AppearancesSource::Prepared => "SUM(a.red_cards)",
             AppearancesSource::Direct => {
                 "SUM(a.red_cards) + SUM(CASE WHEN a.yellow_cards >= 2 THEN 1 ELSE 0 END)"
             }
@@ -44,9 +45,12 @@ pub async fn search_by_season_or_across_seasons(
     )
 }
 
-pub(crate) fn construct_query_from_params(params: ProcessedSearchParams) -> QueryBuilder<Postgres> {
-    if params.has_minute_filter() {
-        build_query_from_events(params)
+pub(crate) fn construct_query_from_params(
+    mut params: ProcessedSearchParams,
+) -> QueryBuilder<Postgres> {
+    let limits = IndividualLimits::take(&mut params);
+    if limits.is_some() || params.has_minute_filter() {
+        build_query_from_prepared_rows(params, limits)
     } else {
         build_query_from_appearances(params)
     }
@@ -106,8 +110,10 @@ fn build_query_from_appearances(params: ProcessedSearchParams) -> QueryBuilder<P
         )
         .add_player_filters(&params)
         .add_group_by(season_scoped)
-        .add_aggregate_bounds(
-            &params,
+        .push(" HAVING TRUE")
+        .require_matches(&params.required, MatchSource::Direct)
+        .add_stat_bounds(
+            &params.thresholds,
             goals_calculation,
             AppearancesSource::Direct.red_cards_sum(),
         )
@@ -123,13 +129,22 @@ fn build_query_from_appearances(params: ProcessedSearchParams) -> QueryBuilder<P
     query
 }
 
-fn build_query_from_events(params: ProcessedSearchParams) -> QueryBuilder<Postgres> {
+fn build_query_from_prepared_rows(
+    params: ProcessedSearchParams,
+    limits: Option<IndividualLimits>,
+) -> QueryBuilder<Postgres> {
     let goals_calculation = get_goals_calculation(&params.penalty, TotalsKind::PerSeason);
     let season_scoped = params.scope == StatScope::Season;
     let mut query = QueryBuilder::new("");
 
+    let source = if let Some(limits) = limits {
+        limits.prepare_rows(&mut query, &params);
+        "qualified_appearances a"
+    } else {
+        query.construct_appearances_table_using_minute_filters(&params);
+        "games_minute_appearance_filter a WHERE appearances > 0"
+    };
     query
-        .construct_appearances_table_using_minute_filters(&params)
         .push(
             "
     SELECT ",
@@ -137,7 +152,7 @@ fn build_query_from_events(params: ProcessedSearchParams) -> QueryBuilder<Postgr
         .add_rank(
             &params.sort,
             goals_calculation,
-            AppearancesSource::FromEvents,
+            AppearancesSource::Prepared,
             params.direction,
         )
         .push(
@@ -161,23 +176,21 @@ fn build_query_from_events(params: ProcessedSearchParams) -> QueryBuilder<Postgr
         } else {
             ""
         })
-        .add_minutes_per_event_calculations(goals_calculation, AppearancesSource::FromEvents)
-        .push(
-            "
-        FROM
-            games_minute_appearance_filter a
-            WHERE appearances > 0",
-        )
+        .add_minutes_per_event_calculations(goals_calculation, AppearancesSource::Prepared)
+        .push(" FROM ")
+        .push(source)
         .add_group_by(season_scoped)
-        .add_aggregate_bounds(
-            &params,
+        .push(" HAVING TRUE")
+        .require_matches(&params.required, MatchSource::Minute)
+        .add_stat_bounds(
+            &params.thresholds,
             goals_calculation,
-            AppearancesSource::FromEvents.red_cards_sum(),
+            AppearancesSource::Prepared.red_cards_sum(),
         )
         .add_order_by(
             &params.sort,
             goals_calculation,
-            AppearancesSource::FromEvents,
+            AppearancesSource::Prepared,
             season_scoped,
             params.direction,
         )

@@ -1,7 +1,10 @@
 import {Country} from "../data/Countries";
 import {HomeOrAwayOptions, PenaltyOptions, SortOptions, StatScope} from "./SearchOptions";
 
+export type StatDimension = 'clubspf' | 'clubspa' | 'comps' | 'seasons';
+
 export interface SearchFilterState {
+    statPer?: StatDimension;
     seasonsGroups?: number[][];
     competitionsGroups?: string[][];
     clubsPlayedForGroups?: number[][];

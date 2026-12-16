@@ -6,6 +6,12 @@ export interface MatchOptions<T> {
     // In Groups mode, all means every member within a group is required.
     all: boolean;
     groups?: T[][];
+    limits?: {
+        unit: string;
+        active: boolean;
+        current?: string;
+        onChange: (enabled: boolean) => void;
+    };
     onChange: (values: T[], all: boolean, groups?: T[][]) => void;
 }
 
@@ -16,8 +22,9 @@ export interface PickerProps<T> {
 }
 
 export function matchSummary<T>(match: MatchOptions<T> | undefined, summary: string) {
-    if (match?.groups) return (match.all ? "Any of " : "All ") + match.groups.length + " groups";
-    return match?.all ? "All · " + summary : summary;
+    const suffix = match?.limits?.active ? " · per " + match.limits.unit : "";
+    if (match?.groups) return (match.all ? "Any of " : "All ") + match.groups.length + " groups" + suffix;
+    return match?.all ? "All · " + summary + suffix : summary;
 }
 
 export function MatchToggle<T>({label, match, picker}: {
@@ -26,7 +33,7 @@ export function MatchToggle<T>({label, match, picker}: {
     picker: (props: PickerProps<T>) => ReactNode;
 }) {
     if (!match || (!match.groups && !match.values.length)) return null;
-    const {values, all, groups, onChange} = match;
+    const {values, all, groups, onChange, limits} = match;
     const update = (next: T[][]) => onChange([...new Set(next.flat())], !!groups && all, next.length > 1 ? next : undefined);
     const start = () => update([values.slice(0, 1), values.slice(1)]);
     return <>
@@ -37,12 +44,28 @@ export function MatchToggle<T>({label, match, picker}: {
                 <button type="button" aria-pressed={!!groups} onClick={() => { if (!groups) start(); }}>Groups</button>
             </> : <button type="button" onClick={start}>Create groups</button>}
         </div>
-        {groups && <div className={styles.editor}>
+        {groups && <>
             <div className={styles.toggle} role="group" aria-label={"Match groups for " + label}>
                 <button type="button" aria-pressed={!all} onClick={() => onChange(values, false, groups)}>All groups</button>
                 <button type="button" aria-pressed={all} onClick={() => onChange(values, true, groups)}>Any group</button>
             </div>
-            <p>{all ? "Match every choice in at least one group." : "Match at least one choice in every group."}</p>
+            <p className={styles.help}>{all ? "Match every choice in at least one group." : "Match at least one choice in every group."}</p>
+        </>}
+        {limits && <div className={styles.limits}>
+            <label>
+                <input type="checkbox" checked={limits.active} onChange={event => limits.onChange(event.target.checked)}/>
+                Apply stat limits to each {limits.unit}
+            </label>
+            {limits.active && <p className={styles.help}>
+                {groups && all ? "Every choice in one group must meet the limits in Sort By." :
+                    groups ? "Each group’s combined stats must meet the limits in Sort By." :
+                    "Each " + limits.unit + " must meet the limits in Sort By."} Results show combined totals.
+            </p>}
+            {!limits.active && limits.current && <p className={styles.help}>
+                Selecting this replaces limits per {limits.current}.
+            </p>}
+        </div>}
+        {groups && <div className={styles.editor}>
             {groups.map((group, index) => {
                 const name = label + " group " + (index + 1);
                 return <Fragment key={index}>

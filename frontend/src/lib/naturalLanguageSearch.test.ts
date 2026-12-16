@@ -38,6 +38,23 @@ describe("naturalLanguageFiltersToSearchState", () => {
         expect(params.get("clubspa")).toBe("631");
     });
 
+    it("keeps both required clubs and the per-club appearance floor in the URL", async () => {
+        mockClubLookup({
+            "liverpool": [{club_id: 31, name: "Liverpool FC"}],
+            "chelsea": [{club_id: 631, name: "Chelsea FC"}],
+        });
+        const state = await naturalLanguageFiltersToSearchState({
+            clubsPlayedFor: ["Chelsea", "Liverpool"], allClubsPlayedFor: true,
+            statPer: "clubspf", minimumAppearances: 50, competitions: ["GB1"],
+        });
+        const params = filterStateToSearchParams(state);
+        expect(params.get("clubspfmode")).toBe("all");
+        expect(params.get("clubspf")).toBe("631,31");
+        expect(params.get("statper")).toBe("clubspf");
+        expect(params.get("ma")).toBe("50");
+        expect(params.get("comps")).toBe("GB1");
+    });
+
     it("keeps alternatives grouped while resolving club names", async () => {
         mockClubLookup({
             "leeds united": [{club_id: 399, name: "Leeds United"}],
@@ -58,11 +75,12 @@ describe("naturalLanguageFiltersToSearchState", () => {
             "liverpool": [{club_id: 31, name: "Liverpool FC"}],
             "everton": [{club_id: 29, name: "Everton FC"}],
         });
-        const proposal = {allClubsPlayedFor: true, clubsPlayedForGroups: [
+        const proposal = {statPer: "clubspf" as const, minimumGoals: 50, allClubsPlayedFor: true, clubsPlayedForGroups: [
             ["Manchester City", "Manchester United"], ["Liverpool", "Everton"],
         ]};
         const params = filterStateToSearchParams(await naturalLanguageFiltersToSearchState(proposal));
         expect(params.get("clubspfmode")).toBe("anygroups");
+        expect(params.get("statper")).toBe("clubspf");
         expect(params.get("clubspf")).toBe("281,985|31,29");
         proposal.clubsPlayedForGroups[1][1] = "Unknown club";
         await expect(naturalLanguageFiltersToSearchState(proposal)).rejects.toThrow("every required club");

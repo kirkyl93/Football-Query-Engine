@@ -115,7 +115,7 @@ it('preserves each group through shared URLs and quiz API requests', () => {
 
 it('preserves Any group alongside All groups in search and quiz requests', () => {
     const params = new URLSearchParams({
-        clubspf: '281,985|31,29', clubspfmode: 'anygroups', clubspa: '11|148,762', clubspamode: 'groups',
+        statper: 'clubspf', ming: '50', clubspf: '281,985|31,29', clubspfmode: 'anygroups', clubspa: '11|148,762', clubspamode: 'groups',
         comps: 'GB1,CL|ES1,EL', compsmode: 'anygroups', seasons: '2020,2021|2023,2024', seasonsmode: 'anygroups',
     });
     const {result} = renderHook(() => useSearchFiltersFromUrl(params.toString()));

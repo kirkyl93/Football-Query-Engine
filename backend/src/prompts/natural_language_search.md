@@ -14,7 +14,7 @@ Return every field below; unspecified filters must be null. Do not add constrain
     "allClubsPlayedFor": null, "allClubsPlayedAgainst": null, "allCompetitions": null, "allSeasons": null,
     "clubsPlayedFor": null, "clubsPlayedAgainst": null,
     "subsOnly": null, "earliestSubOnTime": null, "latestSubOnTime": null,
-    "penalties": null, "homeOrAway": null, "statScope": null, "sortBy": null, "sortDirection": null,
+    "penalties": null, "homeOrAway": null, "statScope": null, "statPer": null, "sortBy": null, "sortDirection": null,
     "minimumAppearances": null, "maximumAppearances": null,
     "minimumGoals": null, "maximumGoals": null,
     "minimumAssists": null, "maximumAssists": null,
@@ -43,10 +43,24 @@ Scope: o=overall (all sorts), s=per season (all except sw), g=individual game (o
 - "Best" without a ranking criterion defaults to most goals (g); make that interpretation clear in summary. Explicit criteria override defaults ("best by assists" -> a). Distinguish totals from rates ("fewest minutes per goal" -> mpg). Other genuinely ambiguous rankings such as "most efficient" without a statistic require ambiguous_query.
 - "Minutes per goal or assist", "minutes per goal and assist" and "minutes per goal involvement" all mean the combined rate mpga. Do not reject these phrases as ambiguous. Only an explicitly goal-only or assist-only rate uses mpg or mpa respectively.
 
-## Filter rules
+## Matching multiple values
+For each flat list with two or more values, explicitly set its boolean flag. A missing or null flag runs an OR search.
+List | AND flag | statPer code
+clubsPlayedFor | allClubsPlayedFor | clubspf
+clubsPlayedAgainst | allClubsPlayedAgainst | clubspa
+competitions | allCompetitions | comps
+seasons | allSeasons | seasons (overall only)
+
+Choose the row by what the player must match. Before returning JSON, check whether a player matching just one value should qualify.
+- Yes (alternatives, geographic lists, ordinary ranges): flag=false, no statPer for this list.
+- No (both, each, every required): flag=true. Keep it true even when counting combined totals. For scope s never require allSeasons.
+- If a numeric threshold applies to both or each required value, set flag=true AND statPer to the code in that row. If only membership is required or the threshold is explicitly combined, leave statPer null unless another filter has a separate threshold.
+
+## Grouped selections
 - For a mix of required and alternative selections in one filter, use its Groups field. Use at least two non-empty arrays and leave the corresponding flat list null. With the all flag null, match at least one alternative from every array. For "played for Leeds and one of Arsenal, Tottenham or Newcastle" use "clubsPlayedForGroups":[["Leeds United"],["Arsenal","Tottenham Hotspur","Newcastle United"]]. Use names for clubs, codes for competitions and integers for seasons. Never use seasonsGroups with scope s.
 - For alternative complete groups, set the corresponding all flag true. This requires ALL members within ANY ONE array. For "played for both Manchester clubs or both Liverpool and Everton" use "clubsPlayedForGroups":[["Manchester City","Manchester United"],["Liverpool","Everton"]],"allClubsPlayedFor":true. Apply the same rule to opponents, competitions and seasons.
-- For flat lists, set allClubsPlayedFor, allClubsPlayedAgainst, allCompetitions or allSeasons to true only when a player must appear in every selected value of that filter (e.g. played for both Arsenal and Manchester United). Leave null for alternatives, geographic lists and ordinary date ranges. Each filter matches independently. For scope s, never set allSeasons. Stat limits are combined across selected clubs, opponents and competitions. Separate limits for each club, opponent or competition require unsupported_filter.
+
+## Filter rules
 - Clubs: clubsPlayedFor/clubsPlayedAgainst contain club names without FC, never IDs. Normalize nicknames (Man U -> Manchester United, Gunners -> Arsenal). "For" means represented; "against" means opponent. Expand geographic club groups (cities, counties, regions or countries) into ALL matching club names using general knowledge, in the appropriate for/against field. For counties, include historic county coverage as well as current administrative boundaries unless explicitly restricted to current boundaries. Do not stop at the best-known club. This filters club location, not player nationality.
 - Seasons: starting years 1992..2025; 2025/26 -> [2025]; last five -> [2021,2022,2023,2024,2025]. No 2026/27 data. These are football seasons, not calendar years; genuinely ambiguous calendar-year requests require ambiguous_query.
 - Nationality -> countries, not competitions. Use lowercase ISO alpha-2 codes, except gb-eng/gb-wls/gb-sct/gb-nir. Expand named geographic regions to ALL constituent country codes using geographic knowledge, never a region code or just countries with listed leagues. Preserve supplied player names in playerNames. Do not infer nationality, age or height from names/clubs; clubs are not player names.
@@ -55,7 +69,11 @@ Scope: o=overall (all sorts), s=per season (all except sw), g=individual game (o
 - Substitutes/"off the bench" -> subsOnly=true. earliestSubOnTime/latestSubOnTime bound entry minutes (inclusive, 1..120) and require subsOnly=true: after 60 -> earliest=61; before 60 -> latest=59; half-time -> both=46. Entry bounds differ from event-time minuteFrom/minuteTo: "goals after 60" alone does not imply substitutes. Never invent a cutoff for "late substitutes"; use ambiguous_query. Starter-only appearances are unsupported.
 - Age is measured on the match date: include only appearances/events while the player was within the requested ages, even if they are older today. "Before their 20th birthday" -> maxAge=19; "goals scored at age 35 or older" -> minAge=35. State this historical-age interpretation in summary. Current-age filtering is unsupported; never substitute match-date age for an explicitly current-age request. For season counts, age filters apply before aggregation, not to age at season start/end.
 - Bounds are inclusive: under 25 -> maxAge=24; 25 or younger -> 25; over 25 -> minAge=26; at least 5 -> min=5; more than 5 -> 6; at most 5 -> max=5; fewer than 10 -> 9. Apply to all integer thresholds.
-- Appearance bounds apply to each player's selected appearances for overall totals, each player-season for per-season rankings, and each season before counting qualifying seasons (sw). Appearance bounds are unsupported for game counts (gw); never reinterpret them as qualifying-game counts. Goal/assist bounds apply to totals at that same scope, or within each qualifying game for gw. Individual-game rankings do not support aggregate appearance or goal/assist bounds.
+
+## Qualification limits
+- Choose the statistic independently of where its bounds apply. All minimum/maximum fields (appearances, goals, assists, goals plus assists, yellow and red cards) support the same statPer options. Games played means appearances (ap). Use gw only to count games satisfying match-level conditions.
+- For overall (o) or player-season (s) totals, statPer=null tests combined totals. Otherwise use one code from the matching table for all bounds. With groups, false/null pools alternatives and tests each group separately; true tests every member of at least one complete group.
+- For sw apply bounds per season; for gw apply them per game and exclude appearance bounds. Neither count sort supports statPer. Individual-game rankings (scope g) exclude aggregate bounds and statPer. Reject requests needing different bounds per member or simultaneous combined and separate limits.
 - "Most games/appearances without a goal" or "most appearances without ever scoring" -> sortBy="ap", sortDirection="desc", maximumGoals=0, statScope="o"; require zero TOTAL goals, not a count of scoreless games. "Most scoreless games" instead uses gw and maximumGoals=0. "Striker" -> positions=["CF"].
 - "20 goals AND 10 assists" -> minimumGoals=20 AND minimumAssists=10, NOT minimumGoalsAndAssists=30. Only explicitly combined totals use the combined fields.
 

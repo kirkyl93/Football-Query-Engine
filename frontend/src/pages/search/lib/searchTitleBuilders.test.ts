@@ -81,6 +81,13 @@ describe('sortCriteriaTitle', () => {
         ...bounds,
     });
 
+    it('distinguishes pooled groups from each required club', () => {
+        const state = {...createDefaultSearchFilterState(), statPer: 'clubspf' as const, minimumGoals: 50,
+            clubsPlayedFor: [1, 2, 3], clubsPlayedForGroups: [[1], [2, 3]]};
+        expect(sortCriteriaTitle(state)).toBe('Per club group — at least 50 goals');
+        expect(sortCriteriaTitle({...state, allClubsPlayedFor: true})).toBe('Per club — at least 50 goals');
+    });
+
     it('reports the appearance floor for minute-based sorts', () => {
         expect(
             sortCriteriaTitle(withSort(SortOptions.MINUTES_PER_GOAL, {minimumAppearances: 5})),

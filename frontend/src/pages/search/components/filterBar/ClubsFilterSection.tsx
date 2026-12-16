@@ -55,8 +55,9 @@ function ClubFilter({label, match}: {label: string; match: MatchOptions<number>}
 }
 
 function modeSummary(match: MatchOptions<number>) {
-    return match.groups ? (match.all ? "any of " : "all ") + match.groups.length + " groups" :
+    const mode = match.groups ? (match.all ? "any of " : "all ") + match.groups.length + " groups" :
         (match.all ? "all" : "any") + " (" + match.values.length + ")";
+    return match.limits?.active ? mode + " · per " + match.limits.unit : mode;
 }
 
 const ClubsFilterSection: React.FC<ClubsFilterSectionProps> = ({matchFor, matchAgainst}) => {

@@ -10,7 +10,8 @@ import {
     SortOptions,
     StatScope
 } from "../../../types/SearchOptions";
-import {SearchFilterState} from "../../../types/SearchFilterState";
+import {limitUnit, normalizeLimits} from "../lib/statLimits";
+import {SearchFilterState, StatDimension} from "../../../types/SearchFilterState";
 import {ages, heights, homeOrAwayOptions, minutes, penaltyOptions} from "../lib/searchFilterOptions";
 import {createDefaultSearchFilterState} from "../lib/defaultSearchFilter";
 import {validateSearchFilters} from "../lib/searchFilterValidation";
@@ -41,7 +42,9 @@ const SearchFilterBar: React.FC<SearchFilterBarProps> = (
         onFilterChange,
         onClose,
     }) => {
-    const [localFilterState, setLocalFilterState] = useState<SearchFilterState>(filterState);
+    const [localFilterState, setWorkingState] = useState<SearchFilterState>(filterState);
+    const setLocalFilterState = (change: React.SetStateAction<SearchFilterState>) =>
+        setWorkingState(previous => normalizeLimits(typeof change === "function" ? change(previous) : change));
     const [newCountry, setNewCountry] = useState<string>("");
     const [filteredCountries, setFilteredCountries] = useState<Country[]>([]);
     const [newPlayerName, setNewPlayerName] = useState<string>("");
@@ -65,10 +68,17 @@ const SearchFilterBar: React.FC<SearchFilterBarProps> = (
     };
 
     function matchOptions<T extends number | string>(
-        values: T[], all: boolean | undefined, groups: T[][] | undefined,
+        dimension: StatDimension, values: T[], all: boolean | undefined, groups: T[][] | undefined,
         change: (values: T[], all: boolean, groups?: T[][]) => Partial<SearchFilterState>,
     ): MatchOptions<T> {
+        const unit = limitUnit(localFilterState, dimension);
         return {
+            limits: unit ? {
+                unit,
+                active: localFilterState.statPer === dimension,
+                current: limitUnit(localFilterState),
+                onChange: enabled => setField("statPer", enabled ? dimension : undefined),
+            } : undefined,
             values, all: !!all && (!!groups || values.length > 1), groups,
             onChange: (next, every, grouped) => setLocalFilterState(previous => ({
                 ...previous, ...change(next, every && (!!grouped || next.length > 1), grouped),
@@ -190,14 +200,14 @@ const SearchFilterBar: React.FC<SearchFilterBarProps> = (
             <div className={shared['filter-drawer-content']}>
                 <SeasonFilterSection
                     match={localFilterState.statScope === StatScope.SEASON ? undefined : matchOptions(
-                        localFilterState.seasons, localFilterState.allSeasons, localFilterState.seasonsGroups,
+                        "seasons", localFilterState.seasons, localFilterState.allSeasons, localFilterState.seasonsGroups,
                         (seasons, allSeasons, seasonsGroups) => ({seasons, allSeasons, seasonsGroups}))}
                     selectedSeasons={localFilterState.seasons}
                     onSeasonChange={seasons => setField('seasons', seasons)}
                 />
                 <CompetitionFilterSection
                     match={matchOptions(
-                        localFilterState.competitions, localFilterState.allCompetitions, localFilterState.competitionsGroups,
+                        "comps", localFilterState.competitions, localFilterState.allCompetitions, localFilterState.competitionsGroups,
                         (competitions, allCompetitions, competitionsGroups) => ({competitions, allCompetitions, competitionsGroups}))}
                     selectedCompetitions={localFilterState.competitions}
                     onCompetitionChange={(e) => updateField('competitions', competitions => toggleArrayValue(competitions, e.target.value))}
@@ -256,10 +266,10 @@ const SearchFilterBar: React.FC<SearchFilterBarProps> = (
                 />
                 <ClubsFilterSection
                     matchFor={matchOptions(
-                        localFilterState.clubsPlayedFor, localFilterState.allClubsPlayedFor, localFilterState.clubsPlayedForGroups,
+                        "clubspf", localFilterState.clubsPlayedFor, localFilterState.allClubsPlayedFor, localFilterState.clubsPlayedForGroups,
                         (clubsPlayedFor, allClubsPlayedFor, clubsPlayedForGroups) => ({clubsPlayedFor, allClubsPlayedFor, clubsPlayedForGroups}))}
                     matchAgainst={matchOptions(
-                        localFilterState.clubsPlayedAgainst, localFilterState.allClubsPlayedAgainst, localFilterState.clubsPlayedAgainstGroups,
+                        "clubspa", localFilterState.clubsPlayedAgainst, localFilterState.allClubsPlayedAgainst, localFilterState.clubsPlayedAgainstGroups,
                         (clubsPlayedAgainst, allClubsPlayedAgainst, clubsPlayedAgainstGroups) => ({clubsPlayedAgainst, allClubsPlayedAgainst, clubsPlayedAgainstGroups}))}
                 />
                 <SubstitutesFilterSection

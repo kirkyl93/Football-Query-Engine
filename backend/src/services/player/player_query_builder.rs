@@ -3,7 +3,7 @@ use crate::countries::Country;
 use crate::services::base_query_builder::{BaseQueryMethods, escape_like_pattern};
 use crate::services::player::models::{
     AgeRange, HeightRange, HomeAwayOption, MatchRule, MinuteWindow, Pagination, PenaltyOption,
-    ProcessedSearchParams, RequiredMatches, SubFilter,
+    ProcessedSearchParams, RequiredMatches, StatThresholds, SubFilter,
 };
 use crate::services::player::player_enums::PlayerSubPosition;
 use sqlx::{Postgres, QueryBuilder};
@@ -16,7 +16,7 @@ pub enum TotalsKind {
 }
 
 // Match each dimension independently within the rows that passed WHERE.
-fn add_rule<T, U>(
+pub(super) fn add_rule<T, U>(
     query: &mut QueryBuilder<Postgres>,
     column: &'static str,
     rule: &Option<MatchRule<T>>,
@@ -601,31 +601,18 @@ pub fn get_goals_calculation(penalties: &PenaltyOption, kind: TotalsKind) -> &'s
 }
 
 pub trait AggregateFilterMethods {
-    fn add_aggregate_bounds(
+    // Append bounds to the current HAVING clause at the chosen grouping level.
+    fn add_stat_bounds(
         &mut self,
-        params: &ProcessedSearchParams,
+        thresholds: &StatThresholds,
         goals: &str,
         reds: &str,
     ) -> &mut Self;
 }
 
 impl AggregateFilterMethods for QueryBuilder<Postgres> {
-    fn add_aggregate_bounds(
-        &mut self,
-        params: &ProcessedSearchParams,
-        goals: &str,
-        reds: &str,
-    ) -> &mut Self {
-        let t = &params.thresholds;
+    fn add_stat_bounds(&mut self, t: &StatThresholds, goals: &str, reds: &str) -> &mut Self {
         let combined = format!("({goals}) + SUM(a.assists)");
-        self.push(" HAVING 1 = 1").require_matches(
-            &params.required,
-            if params.has_minute_filter() {
-                MatchSource::Minute
-            } else {
-                MatchSource::Direct
-            },
-        );
         for (expression, min, max) in [
             ("COUNT(*)", t.min_appearances, t.max_appearances),
             (goals, t.min_goals, t.max_goals),

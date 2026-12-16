@@ -1,7 +1,7 @@
 import {countries} from "../data/Countries";
 import {API_BASE_URL} from "../config";
 import {Club} from "../types/Club";
-import {SearchFilterState} from "../types/SearchFilterState";
+import {SearchFilterState, StatDimension} from "../types/SearchFilterState";
 import {HomeOrAwayOptions, PenaltyOptions, SortOptions, StatScope} from "../types/SearchOptions";
 
 /** Mirrors the backend FilterProposal JSON contract. */
@@ -32,6 +32,7 @@ export interface NaturalLanguageFilterProposal {
     countries?: string[];
     penalties?: PenaltyOptions;
     homeOrAway?: HomeOrAwayOptions;
+    statPer?: StatDimension;
     statScope?: StatScope;
     sortBy?: SortOptions;
     sortDirection?: 'asc' | 'desc';
@@ -93,7 +94,7 @@ export async function naturalLanguageFiltersToSearchState(
     signal?: AbortSignal,
 ): Promise<SearchFilterState> {
     async function resolveSelection(names?: string[], groups?: string[][], requireEvery = false) {
-        if (!groups) return {values: await resolveClubNames(names, signal)};
+        if (!groups) return {values: await resolveClubNames(names, signal, requireEvery)};
         const resolved = await Promise.all(groups.map(group => resolveClubNames(group, signal, requireEvery)));
         if (resolved.some(group => !group.length)) {
             throw new Error("Couldn't identify a club in one of the groups. Try using full club names.");
@@ -132,6 +133,7 @@ export async function naturalLanguageFiltersToSearchState(
         latestSubOnTime: proposal.subsOnly ? proposal.latestSubOnTime : undefined,
         penalties: proposal.penalties ?? PenaltyOptions.INCLUDE_PENALTIES,
         homeOrAway: proposal.homeOrAway ?? HomeOrAwayOptions.EITHER,
+        statPer: proposal.statPer,
         statScope: proposal.statScope ?? StatScope.OVERALL,
         sortBy: proposal.sortBy ?? SortOptions.GOALS,
         minimumAppearances: proposal.minimumAppearances,

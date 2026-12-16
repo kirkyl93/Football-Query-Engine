@@ -1,3 +1,4 @@
+import {limitUnit} from "./statLimits";
 import {SearchFilterState} from "../../../types/SearchFilterState";
 import {SortOptions, StatScope} from "../../../types/SearchOptions";
 import {UrlFilters} from "../../../types/UrlFilters";
@@ -29,6 +30,7 @@ export const filterStateToSearchParams = (filterState: SearchFilterState): URLSe
             if (all && values.length > 1) addParam(mode, 'all');
         }
     };
+    if (limitUnit(filterState)) addParam(UrlFilters.STAT_PER, filterState.statPer);
     const perSeason = filterState.statScope === StatScope.SEASON;
     addSelection(UrlFilters.SEASONS, UrlFilters.SEASONS_MODE, filterState.seasons,
         !perSeason && filterState.allSeasons, perSeason ? undefined : filterState.seasonsGroups);

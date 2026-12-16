@@ -16,6 +16,8 @@ pub struct SearchParams {
     pub page: Option<i32>,
     pub limit: Option<i32>,
     pub seasons: Option<String>,
+    #[serde(rename = "statper")]
+    pub stat_per: Option<String>,
     #[serde(rename = "seasonsmode")]
     pub seasons_mode: Option<String>,
     #[serde(rename = "compsmode")]
@@ -219,6 +221,7 @@ impl SearchParams {
         };
 
         ProcessedSearchParams {
+            stat_per: self.stat_per.clone(),
             required,
             pagination: Some(Pagination {
                 page: self.page.unwrap_or(0).max(0),
@@ -297,6 +300,7 @@ pub struct RequiredMatches {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessedSearchParams {
+    pub stat_per: Option<String>,
     pub required: RequiredMatches,
     pub pagination: Option<Pagination>,
     pub minute_window: MinuteWindow,

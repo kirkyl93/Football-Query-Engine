@@ -1,7 +1,7 @@
 //! Shared read-only HTTP harness. Seed the database once before starting tests.
 mod search_params_builder;
 #[allow(unused_imports)]
-pub use search_params_builder::SearchParamsBuilder;
+pub use search_params_builder::{GroupMode, SearchParamsBuilder, StatPer};
 
 use actix_web::{App, http::StatusCode, test, web};
 use football_game::services::{

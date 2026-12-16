@@ -1,3 +1,4 @@
+import {limitUnit} from "../../lib/statLimits";
 import React from "react";
 import {SORT_ARROWS, SORT_DIRECTIONS} from "../../lib/columnSort";
 import {gameOnlySortOptions, overallOnlySortOptions, SortOptions, StatScope} from "../../../../types/SearchOptions";
@@ -52,7 +53,8 @@ const SortByFilterSection: React.FC<SortByFilterSectionProps> = props => {
     const gameCount = state.sortBy === SortOptions.NUMBER_OF_GAMES_WITH;
     const perSeason = state.statScope === StatScope.SEASON || state.sortBy === SortOptions.NUMBER_OF_SEASONS_WITH;
     const direction = game ? 'desc' : state.sortDirection ?? SORT_DIRECTIONS[state.sortBy];
-    const context = gameCount ? 'per game' : perSeason ? 'per season' : 'overall';
+    const unit = limitUnit(state);
+    const context = unit ? "per " + unit + (perSeason ? " per season" : "") : gameCount ? 'per game' : perSeason ? 'per season' : 'overall';
     const statOptions = gameCount ? game_goals_or_assists : perSeason ? season_goals_or_assists : careerOptions;
     const appearanceOptions = perSeason ? range(100) : [0, ...careerAppearances];
     const cardOptions = gameCount ? range(2) : perSeason ? range(40) : careerOptions;

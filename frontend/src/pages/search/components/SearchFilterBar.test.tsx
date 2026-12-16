@@ -428,3 +428,24 @@ it('selects and clears an inclusive range in the ordinary seasons grid', async (
     fireEvent.click(screen.getByText('APPLY'));
     expect(onFilterChange.mock.calls[1][0].seasons).toEqual([2025]);
 });
+
+it('applies limits to one dimension and clears them on switching to Any', async () => {
+    const user = userEvent.setup();
+    const onFilterChange = vi.fn();
+    renderFilterBar({onFilterChange, filterState: {
+        ...createDefaultSearchFilterState(), clubsPlayedFor: [985, 11, 399], minimumGoals: 50,
+        clubsPlayedForGroups: [[985, 11], [399]], clubsPlayedAgainst: [42, 43], allClubsPlayedAgainst: true,
+    }});
+    await user.click(screen.getByText('CLUBS'));
+    await user.click(screen.getByLabelText('Apply stat limits to each club group'));
+    expect(screen.getByText(/Each group’s combined stats/)).toBeVisible();
+    await user.click(screen.getByText('Any group'));
+    const club = screen.getByLabelText('Apply stat limits to each club');
+    expect(club).toBeChecked();
+    expect(screen.getByText(/Every choice in one group must meet/)).toBeVisible();
+    await user.click(screen.getByLabelText('Apply stat limits to each opponent'));
+    expect(club).not.toBeChecked();
+    await user.click(within(screen.getByRole('group', {name: 'Match clubs played against'})).getByText('Any (OR)'));
+    await user.click(screen.getByText('APPLY'));
+    expect(onFilterChange.mock.calls[0][0].statPer).toBeUndefined();
+});

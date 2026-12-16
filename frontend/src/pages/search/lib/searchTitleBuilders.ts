@@ -1,3 +1,4 @@
+import {limitUnit} from "./statLimits";
 import {getClubName} from "../../../lib/ClubDirectory";
 import {formatSeason} from "../../../lib/DateUtils";
 import {SORT_DIRECTIONS} from "./columnSort";
@@ -68,8 +69,9 @@ export const sortCriteriaTitle = (filterState: SearchFilterState): string => {
             ? `no ${zeroLabel}`
             : describeRange(min, max, singular, plural);
 
-        return joinClauses(
-            filterState.sortBy !== SortOptions.NUMBER_OF_GAMES_WITH ? describeRange(filterState.minimumAppearances === 0 ? undefined : filterState.minimumAppearances, filterState.maximumAppearances, "appearance", "appearances") + ((filterState.statScope === StatScope.SEASON || filterState.sortBy === SortOptions.NUMBER_OF_SEASONS_WITH) && ((filterState.minimumAppearances ?? 0) > 0 || filterState.maximumAppearances !== undefined) ? ' per season' : '') : '',
+        const unit = limitUnit(filterState);
+        const criteria = joinClauses(
+            filterState.sortBy !== SortOptions.NUMBER_OF_GAMES_WITH ? describeRange(filterState.minimumAppearances === 0 ? undefined : filterState.minimumAppearances, filterState.maximumAppearances, "appearance", "appearances") + (!unit && (filterState.statScope === StatScope.SEASON || filterState.sortBy === SortOptions.NUMBER_OF_SEASONS_WITH) && ((filterState.minimumAppearances ?? 0) > 0 || filterState.maximumAppearances !== undefined) ? ' per season' : '') : '',
             describeStatRange(filterState.minimumGoals, filterState.maximumGoals, "goal"),
             describeStatRange(filterState.minimumAssists, filterState.maximumAssists, "assist"),
             describeStatRange(
@@ -82,6 +84,7 @@ export const sortCriteriaTitle = (filterState: SearchFilterState): string => {
             describeStatRange(filterState.minimumYellowCards, filterState.maximumYellowCards, "yellow card"),
             describeStatRange(filterState.minimumRedCards, filterState.maximumRedCards, "red card"),
         );
+        return unit && criteria ? "Per " + unit + " — " + criteria : criteria;
     }
 
     return "";

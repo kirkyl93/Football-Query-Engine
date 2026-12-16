@@ -6,6 +6,38 @@ use football_game::services::player::models::{
     HomeAwayOption, PenaltyOption, SearchParams, SortOption, StatScope,
 };
 use football_game::services::player::player_enums::PlayerSubPosition;
+
+#[derive(Clone, Copy)]
+pub enum GroupMode {
+    AllGroups,
+    AnyGroup,
+}
+
+impl GroupMode {
+    fn code(self) -> String {
+        match self {
+            Self::AllGroups => "groups",
+            Self::AnyGroup => "anygroups",
+        }
+        .into()
+    }
+}
+
+pub enum StatPer {
+    Club,
+    Opponent,
+    Season,
+    Competition,
+}
+
+fn encode_groups<T>(groups: &[&[T]], code: impl Fn(&T) -> String) -> String {
+    groups
+        .iter()
+        .map(|group| group.iter().map(&code).collect::<Vec<_>>().join(","))
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
 #[derive(Default, Clone)]
 pub struct SearchParamsBuilder {
     params: SearchParams,
@@ -18,6 +50,26 @@ impl SearchParamsBuilder {
         }
     }
 
+    pub fn appearance_sources() -> [Self; 2] {
+        [
+            Self::new(),
+            Self::new().minute_played_from(1).minute_played_to(90),
+        ]
+    }
+
+    pub fn stat_per(mut self, dimension: StatPer) -> Self {
+        self.params.stat_per = Some(
+            match dimension {
+                StatPer::Club => "clubspf",
+                StatPer::Opponent => "clubspa",
+                StatPer::Season => "seasons",
+                StatPer::Competition => "comps",
+            }
+            .into(),
+        );
+        self
+    }
+
     pub fn page(mut self, page: i32) -> Self {
         self.params.page = Some(page);
         self
@@ -25,6 +77,17 @@ impl SearchParamsBuilder {
 
     pub fn limit(mut self, limit: i32) -> Self {
         self.params.limit = Some(limit);
+        self
+    }
+
+    pub fn all_seasons(mut self, values: Vec<i32>) -> Self {
+        self.params.seasons_mode = Some("all".into());
+        self.seasons(values)
+    }
+
+    pub fn season_groups(mut self, mode: GroupMode, groups: &[&[i32]]) -> Self {
+        self.params.seasons = Some(encode_groups(groups, i32::to_string));
+        self.params.seasons_mode = Some(mode.code());
         self
     }
 
@@ -36,6 +99,17 @@ impl SearchParamsBuilder {
                 .collect::<Vec<String>>()
                 .join(","),
         );
+        self
+    }
+
+    pub fn all_competitions(mut self, values: Vec<Competition>) -> Self {
+        self.params.competitions_mode = Some("all".into());
+        self.competitions(values)
+    }
+
+    pub fn competition_groups(mut self, mode: GroupMode, groups: &[&[Competition]]) -> Self {
+        self.params.competitions = Some(encode_groups(groups, |c| c.competition_code().to_owned()));
+        self.params.competitions_mode = Some(mode.code());
         self
     }
 
@@ -96,8 +170,30 @@ impl SearchParamsBuilder {
         self
     }
 
+    pub fn all_clubs_played_for(mut self, values: Vec<&str>) -> Self {
+        self.params.clubs_played_for_mode = Some("all".into());
+        self.clubs_played_for(values)
+    }
+
+    pub fn club_groups(mut self, mode: GroupMode, groups: &[&[i32]]) -> Self {
+        self.params.clubs_played_for = Some(encode_groups(groups, i32::to_string));
+        self.params.clubs_played_for_mode = Some(mode.code());
+        self
+    }
+
     pub fn clubs_played_for(mut self, clubs_played_for: Vec<&str>) -> Self {
         self.params.clubs_played_for = Some(clubs_played_for.join(","));
+        self
+    }
+
+    pub fn all_clubs_played_against(mut self, values: &str) -> Self {
+        self.params.clubs_played_against_mode = Some("all".into());
+        self.clubs_played_against(values)
+    }
+
+    pub fn opponent_groups(mut self, mode: GroupMode, groups: &[&[i32]]) -> Self {
+        self.params.clubs_played_against = Some(encode_groups(groups, i32::to_string));
+        self.params.clubs_played_against_mode = Some(mode.code());
         self
     }
 
@@ -238,6 +334,9 @@ pub fn get_code_from_sub_position(sub_position: &PlayerSubPosition) -> &'static 
 impl SearchParamsBuilder {
     /// Reuse a named filter set in a parameterized case; only explicitly set fields override.
     pub fn with_filters(mut self, filters: &Self) -> Self {
+        if filters.params.stat_per.is_some() {
+            self.params.stat_per = filters.params.stat_per.clone();
+        }
         if filters.params.seasons_mode.is_some() {
             self.params.seasons_mode = filters.params.seasons_mode.clone();
         }

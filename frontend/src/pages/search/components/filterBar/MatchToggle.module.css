@@ -34,7 +34,25 @@
     margin-bottom: 12px;
 }
 
-.editor p {
+.limits {
+    margin: 4px 0 12px;
+    font-size: 13px;
+}
+
+.limits label {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    cursor: pointer;
+}
+
+.limits input {
+    accent-color: #14532d;
+}
+
+.help {
+    font-size: 12px;
+    line-height: 1.5;
     margin: 2px 0 10px;
     color: var(--color-muted);
 }

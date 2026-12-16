@@ -1,3 +1,4 @@
+import {normalizeLimits, parseStatDimension} from "../lib/statLimits";
 import {useMemo} from "react";
 import {countries, Country} from "../../../data/Countries";
 import {
@@ -32,7 +33,8 @@ export const useSearchFiltersFromUrl = (search: string): SearchFilterState => {
         const competitions = selection(UrlFilters.COMPETITIONS, UrlFilters.COMPETITIONS_MODE, String);
         const clubsPlayedFor = selection(UrlFilters.CLUBS_PLAYED_FOR, UrlFilters.CLUBS_PLAYED_FOR_MODE, Number);
         const clubsPlayedAgainst = selection(UrlFilters.CLUBS_PLAYED_AGAINST, UrlFilters.CLUBS_PLAYED_AGAINST_MODE, Number);
-        return {
+        return normalizeLimits({
+            statPer: parseStatDimension(params.get(UrlFilters.STAT_PER)),
             seasons: seasons.values,
             seasonsGroups: seasons.groups,
             allSeasons: seasons.all,
@@ -91,6 +93,6 @@ export const useSearchFiltersFromUrl = (search: string): SearchFilterState => {
             maximumYellowCards: params.has(UrlFilters.MAXIMUM_YELLOW_CARDS) ? Number(params.get(UrlFilters.MAXIMUM_YELLOW_CARDS)) : undefined,
             minimumRedCards: params.has(UrlFilters.MINIMUM_RED_CARDS) ? Number(params.get(UrlFilters.MINIMUM_RED_CARDS)) : undefined,
             maximumRedCards: params.has(UrlFilters.MAXIMUM_RED_CARDS) ? Number(params.get(UrlFilters.MAXIMUM_RED_CARDS)) : undefined
-        };
+        });
     }, [search]);
 };
