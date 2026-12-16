@@ -28,12 +28,13 @@ interface PlayerSearchBarProps {
     onSelectPlayerId?: (playerId: number, playerName: string) => void;
     selectionName?: "last" | "full";
     disabled?: boolean;
+    disabledReason?: (playerId: number) => string | undefined;
     inputId?: string;
     onDismiss?: () => void;
     variant?: "inline";
 }
 
-const PlayerSearchBar: React.FC<PlayerSearchBarProps> = ({ placeHolderText, linkToPlayer, onSelectPlayer, onSelectPlayerId, selectionName = "last", disabled, inputId, onDismiss, variant }) => {
+const PlayerSearchBar: React.FC<PlayerSearchBarProps> = ({ placeHolderText, linkToPlayer, onSelectPlayer, onSelectPlayerId, selectionName = "last", disabled, disabledReason, inputId, onDismiss, variant }) => {
     const [searchTerm, setSearchTerm] = React.useState('');
     const [results, setResults] = useState<SearchResults>();
     const [loadingMore, setLoadingMore] = useState(false);
@@ -163,6 +164,7 @@ const PlayerSearchBar: React.FC<PlayerSearchBarProps> = ({ placeHolderText, link
     };
 
     const handleSuggestionClick = async ({player_id: playerId, first_name, last_name}: Player) => {
+        if (disabledReason?.(playerId)) return;
         setSearchTerm('');
         setHighlightIndex(-1);
         onDismiss?.();
@@ -241,28 +243,33 @@ const PlayerSearchBar: React.FC<PlayerSearchBarProps> = ({ placeHolderText, link
             {suggestions.length > 0 && (
                 <div className={styles['header-suggestions-dropdown']} data-player-suggestions>
                     <ul id={listId} role="listbox" className={styles.suggestionsList}>
-                        {suggestions.map((suggestion, index) => (
-                            <li
-                                key={suggestion.player_id}
-                                id={`${listId}-option-${suggestion.player_id}`}
-                                role="option"
-                                aria-selected={highlightedSuggestion?.player_id === suggestion.player_id}
-                                className={`${styles['header-suggestion-item']} ${highlightedSuggestion?.player_id === suggestion.player_id ? styles['highlighted'] : ''}`}
-                                onClick={() => handleSuggestionClick(suggestion)}
-                                onMouseEnter={() => setHighlightIndex(index)}
-                                ref={(element) => {
-                                    itemRefs.current[index] = element;
-                                }}
-                            >
-                                <span style={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        width: '100%'
-                                    }}>
-                                    {renderPlayerContent(suggestion)}
-                                </span>
-                            </li>
-                        ))}
+                        {suggestions.map((suggestion, index) => {
+                            const reason = disabledReason?.(suggestion.player_id);
+                            return (
+                                <li
+                                    key={suggestion.player_id}
+                                    id={`${listId}-option-${suggestion.player_id}`}
+                                    role="option"
+                                    aria-disabled={reason ? true : undefined}
+                                    aria-selected={!reason && highlightedSuggestion?.player_id === suggestion.player_id}
+                                    className={`${styles['header-suggestion-item']} ${highlightedSuggestion?.player_id === suggestion.player_id ? styles['highlighted'] : ''}`}
+                                    onClick={() => handleSuggestionClick(suggestion)}
+                                    onMouseEnter={() => setHighlightIndex(index)}
+                                    ref={(element) => {
+                                        itemRefs.current[index] = element;
+                                    }}
+                                >
+                                    <span style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            width: '100%'
+                                        }}>
+                                        {renderPlayerContent(suggestion)}
+                                        {reason && <small className={styles.disabledReason}>{reason}</small>}
+                                    </span>
+                                </li>
+                            );
+                        })}
                     </ul>
                     {currentResults?.nextPage != null && (
                         <button type="button" className={styles.showMore} aria-controls={listId}

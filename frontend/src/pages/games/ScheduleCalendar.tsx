@@ -7,6 +7,7 @@ interface Schedule {
     today: string;
     weekly: string[];
     career: string[];
+    careerPlayerIds: number[];
 }
 
 interface Props {
@@ -16,13 +17,14 @@ interface Props {
     value: string;
     saved?: string;
     disabled: boolean;
+    onCareerPlayers?: (ids: number[]) => void;
     onChange: (date: string) => void;
 }
 
 const monthName = new Intl.DateTimeFormat("en-GB", {month: "long", year: "numeric", timeZone: "UTC"});
 const weekdays = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 
-export function ScheduleCalendar({owner, game, label, value, saved, disabled, onChange}: Props) {
+export function ScheduleCalendar({owner, game, label, value, saved, disabled, onChange, onCareerPlayers}: Props) {
     const [schedule, setSchedule] = useState<Schedule>();
     const [month, setMonth] = useState(value.slice(0, 7));
     const [error, setError] = useState("");
@@ -31,11 +33,15 @@ export function ScheduleCalendar({owner, game, label, value, saved, disabled, on
     useEffect(() => {
         const controller = new AbortController();
         void quizRequest<Schedule>("/owner/calendar", owner, undefined, controller.signal).then(
-            data => { if (!controller.signal.aborted) setSchedule(data); },
+            data => {
+                if (controller.signal.aborted) return;
+                setSchedule(data);
+                onCareerPlayers?.(data.careerPlayerIds);
+            },
             reason => { if (!controller.signal.aborted) setError(reason.message); },
         );
         return () => controller.abort();
-    }, [owner, retry]);
+    }, [owner, retry, onCareerPlayers]);
 
     useEffect(() => {
         if (saved) setSchedule(previous => previous && {

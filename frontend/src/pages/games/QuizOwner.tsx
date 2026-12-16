@@ -92,6 +92,7 @@ export function QuizOwnerPage() {
 
 function CareerAuthor({owner}: {owner: string}) {
     const [open, setOpen] = useState(false);
+    const [usedPlayerIds, setUsedPlayerIds] = useState<number[]>();
     const [player, setPlayer] = useState<{id: number; name: string}>();
     const [date, setDate] = useState("");
     const [busy, setBusy] = useState(false);
@@ -100,7 +101,7 @@ function CareerAuthor({owner}: {owner: string}) {
 
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (!player || !date || busy) return;
+        if (!player || !date || busy || !usedPlayerIds || usedPlayerIds.includes(player.id)) return;
         setBusy(true);
         setError("");
         setScheduled(undefined);
@@ -109,6 +110,8 @@ function CareerAuthor({owner}: {owner: string}) {
                 player_id: player.id, date,
             });
             setScheduled(result);
+            setUsedPlayerIds([...usedPlayerIds, player.id]);
+            setPlayer(undefined);
             setDate("");
         } catch (reason) {
             setError((reason as Error).message);
@@ -119,17 +122,23 @@ function CareerAuthor({owner}: {owner: string}) {
 
     return <section className={`${styles.card} ${styles.adminPanel}`} aria-labelledby="career-author-title">
         <h2 id="career-author-title" className={styles.adminTitle}>Guess the Player</h2>
-        <button type="button" className={buttonClass} aria-expanded={open} onClick={() => setOpen(value => !value)}>
+        <button type="button" className={buttonClass} aria-expanded={open} disabled={busy} onClick={() => {
+            setUsedPlayerIds(undefined);
+            setPlayer(undefined);
+            setOpen(value => !value);
+        }}>
             {open ? "Close scheduling" : "Set player"}
         </button>
         {open && <div className={styles.adminForm}>
-            <ScheduleCalendar owner={owner} game="career" label="Publication date (6 am UK time)"
+            <ScheduleCalendar owner={owner} game="career" onCareerPlayers={setUsedPlayerIds} label="Publication date (6 am UK time)"
                 value={date} saved={scheduled?.date} disabled={busy} onChange={next => {
                     setDate(next); setScheduled(undefined); setError("");
                 }}/>
             <label className={styles.controlLabel} htmlFor="career-owner-player">Player</label>
             <PlayerSearchBar inputId="career-owner-player" placeHolderText="Find a player…" linkToPlayer={false} variant="inline"
-                disabled={busy} selectionName="full" onSelectPlayerId={(id, name) => {
+                disabled={busy || !usedPlayerIds} selectionName="full"
+                disabledReason={id => usedPlayerIds?.includes(id) ? "Already scheduled" : undefined}
+                onSelectPlayerId={(id, name) => {
                     setPlayer({id, name}); setScheduled(undefined); setError("");
                 }}/>
             {player && <form className={styles.adminForm} onSubmit={event => void submit(event)}>
