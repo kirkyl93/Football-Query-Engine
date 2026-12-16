@@ -1,4 +1,4 @@
-import {fireEvent, render, screen, within} from "@testing-library/react";
+import {render, screen, within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {MemoryRouter} from "react-router-dom";
 import {afterEach, expect, it, vi} from "vitest";
@@ -9,6 +9,8 @@ afterEach(() => {
     sessionStorage.removeItem(OWNER_SESSION);
     vi.restoreAllMocks();
 });
+
+const calendar = {today: "2099-10-01", weekly: ["2099-10-04"], career: ["2099-11-01"]};
 
 function search() {
     render(<MemoryRouter><QuizAuthor searchType="totals" query="?comps=GB1&ming=5&page=9"/></MemoryRouter>);
@@ -32,6 +34,7 @@ it("verifies the owner session and scores only on the explicit step", async () =
         expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer owner-token");
         const body = init?.body ? JSON.parse(String(init.body)) : undefined;
         if (String(url).endsWith("/session")) return Promise.resolve(Response.json({}));
+        if (String(url).endsWith("/calendar")) return Promise.resolve(Response.json(calendar));
         if (String(url).endsWith("/preview")) {
             const filters = new URLSearchParams(body.query);
             expect(filters.get("comps")).toBe("GB1");
@@ -58,10 +61,11 @@ it("verifies the owner session and scores only on the explicit step", async () =
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", {name:"Make weekly quiz"}));
     await user.type(screen.getByLabelText("Question"), "Who reached five goals?");
-    fireEvent.change(screen.getByLabelText("Publish date (UK)"), {target:{value:"2099-10-05"}});
+    expect(screen.getByRole("button", {name: "4 October 2099, scheduled"})).toBeDisabled();
+    await user.click(screen.getByRole("button", {name: "5 October 2099"}));
     await user.click(screen.getByRole("button", {name:"Preview quiz"}));
     await screen.findByRole("region", {name:"Answer preview"});
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledTimes(3);
     expect(screen.queryByRole("button", {name:"Schedule quiz"})).not.toBeInTheDocument();
 
     await user.type(screen.getByRole("spinbutton", {name:"Result limit (optional)"}), "2");
@@ -90,7 +94,8 @@ it("verifies the owner session and scores only on the explicit step", async () =
     await user.type(screen.getByRole("spinbutton", {name:"Wrong guess penalty (points)"}), "7");
     await user.click(screen.getByRole("button", {name:"Schedule quiz"}));
     expect(await screen.findByText("Quiz scheduled for 2099-10-05 (UK).")).toBeInTheDocument();
-    expect(request.mock.calls.map(([url]) => String(url).split("/").pop())).toEqual(["session", "preview", "preview", "score", "overrides", "overrides", "schedule"]);
+    expect(screen.getByRole("button", {name: "5 October 2099, scheduled"})).toBeDisabled();
+    expect(request.mock.calls.map(([url]) => String(url).split("/").pop())).toEqual(["session", "calendar", "preview", "preview", "score", "overrides", "overrides", "schedule"]);
 });
 
 it("lets a signed-in owner select a player and schedule the career quiz", async () => {
@@ -98,6 +103,7 @@ it("lets a signed-in owner select a player and schedule the career quiz", async 
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
         const path = new URL(String(url)).pathname;
         if (path.endsWith("/session")) return Response.json({});
+        if (path.endsWith("/calendar")) return Response.json(calendar);
         if (path === "/players") return Response.json([{player_id: 42, first_name: "Alex", last_name: "Example"}]);
         if (path.endsWith("/career/schedule")) {
             expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer owner-token");
@@ -109,12 +115,34 @@ it("lets a signed-in owner select a player and schedule the career quiz", async 
     const user = userEvent.setup();
     render(<MemoryRouter><QuizOwnerPage/></MemoryRouter>);
     await user.click(await screen.findByRole("button", {name: "Set player"}));
+    expect(await screen.findByRole("button", {name: "4 October 2099"})).toBeEnabled();
+    await user.click(screen.getByRole("button", {name: "Next month"}));
+    expect(screen.getByRole("button", {name: "1 November 2099, scheduled"})).toBeDisabled();
+    await user.click(screen.getByRole("button", {name: "Previous month"}));
     await user.type(screen.getByRole("combobox", {name: "Player"}), "Alex");
     await user.click(await screen.findByRole("option", {name: /Alex Example/}));
     expect(screen.getByText("Alex Example", {selector: "strong"})).toBeVisible();
-    fireEvent.change(screen.getByLabelText("Publication date (6 am UK time)"), {target: {value: "2099-10-05"}});
+    await user.click(screen.getByRole("button", {name: "5 October 2099"}));
     await user.click(screen.getByRole("button", {name: "Schedule player"}));
     expect(await screen.findByRole("status")).toHaveTextContent("Alex Example scheduled for 2099-10-05.");
+    expect(screen.getByRole("button", {name: "5 October 2099, scheduled"})).toBeDisabled();
     expect(request).toHaveBeenCalledWith(expect.stringMatching(/\/quiz\/owner\/career\/schedule$/),
         expect.objectContaining({method: "POST"}));
+});
+
+it("shows a retry instead of empty dates when the calendar request fails", async () => {
+    sessionStorage.setItem(OWNER_SESSION, "owner-token");
+    vi.spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(Response.json({}))
+        .mockResolvedValueOnce(Response.json({message: "Unavailable"}, {status: 503}))
+        .mockResolvedValueOnce(Response.json(calendar));
+    const user = userEvent.setup();
+    search();
+    await user.click(await screen.findByRole("button", {name: "Make weekly quiz"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load scheduled dates");
+    expect(screen.queryByRole("button", {name: "Next month"})).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", {name: "Retry"}));
+    expect(await screen.findByRole("button", {name: "4 October 2099, scheduled"})).toBeDisabled();
+    await user.click(screen.getByRole("button", {name: "Previous month"}));
+    expect(screen.getByRole("button", {name: "30 September 2099"})).toBeDisabled();
 });
