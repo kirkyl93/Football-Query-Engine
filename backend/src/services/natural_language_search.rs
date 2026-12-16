@@ -23,6 +23,22 @@ pub struct FilterProposal {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seasons: Option<Vec<i32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_seasons: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seasons_groups: Option<Vec<Vec<i32>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub competitions_groups: Option<Vec<Vec<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clubs_played_for_groups: Option<Vec<Vec<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clubs_played_against_groups: Option<Vec<Vec<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_competitions: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_clubs_played_for: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_clubs_played_against: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub competitions: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub positions: Option<Vec<String>>,
@@ -54,6 +70,8 @@ pub struct FilterProposal {
     pub penalties: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_or_away: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stat_per: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stat_scope: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -291,6 +309,7 @@ pub fn interpret(raw: &str) -> std::result::Result<Outcome, String> {
     result.summary = summary.to_string();
 
     normalize_country_codes(&mut result.filters);
+    normalize_groups(&mut result.filters)?;
 
     if let Some(error_code) = result.error_code.clone() {
         if !matches!(
@@ -313,6 +332,35 @@ pub fn interpret(raw: &str) -> std::result::Result<Outcome, String> {
 
     Ok(Outcome::Ok(result))
 }
+// Validate grouped values through the same code, name and size checks as flat lists.
+fn normalize_groups(filters: &mut FilterProposal) -> Result<(), String> {
+    fn flatten<T: Clone>(
+        groups: &Option<Vec<Vec<T>>>,
+        values: &mut Option<Vec<T>>,
+    ) -> Result<(), String> {
+        if let Some(groups) = groups {
+            if groups.len() < 2 || groups.iter().any(Vec::is_empty) {
+                return Err("Grouped filters require at least two non-empty groups".into());
+            }
+            *values = Some(groups.iter().flatten().cloned().collect());
+        }
+        Ok(())
+    }
+    if filters.seasons_groups.is_some() && filters.stat_scope.as_deref() == Some("s") {
+        return Err("Season groups require an overall or individual game search".into());
+    }
+    flatten(&filters.seasons_groups, &mut filters.seasons)?;
+    flatten(&filters.competitions_groups, &mut filters.competitions)?;
+    flatten(
+        &filters.clubs_played_for_groups,
+        &mut filters.clubs_played_for,
+    )?;
+    flatten(
+        &filters.clubs_played_against_groups,
+        &mut filters.clubs_played_against,
+    )
+}
+
 fn normalize_country_codes(filters: &mut FilterProposal) {
     if let Some(countries) = &mut filters.countries {
         countries.retain_mut(|code| {
@@ -433,6 +481,42 @@ fn validate_filters(filters: &FilterProposal) -> std::result::Result<(), String>
 
     let scope = filters.stat_scope.as_deref().unwrap_or("o");
     let sort = filters.sort_by.as_deref().unwrap_or("g");
+
+    if let Some(dimension) = filters.stat_per.as_deref() {
+        fn eligible<T>(
+            values: &Option<Vec<T>>,
+            all: Option<bool>,
+            groups: &Option<Vec<Vec<T>>>,
+        ) -> bool {
+            groups.is_some() || (all == Some(true) && values.as_ref().is_some_and(|v| v.len() > 1))
+        }
+        let supported = match dimension {
+            "clubspf" => eligible(
+                &filters.clubs_played_for,
+                filters.all_clubs_played_for,
+                &filters.clubs_played_for_groups,
+            ),
+            "clubspa" => eligible(
+                &filters.clubs_played_against,
+                filters.all_clubs_played_against,
+                &filters.clubs_played_against_groups,
+            ),
+            "seasons" if scope != "s" => eligible(
+                &filters.seasons,
+                filters.all_seasons,
+                &filters.seasons_groups,
+            ),
+            "comps" => eligible(
+                &filters.competitions,
+                filters.all_competitions,
+                &filters.competitions_groups,
+            ),
+            _ => false,
+        };
+        if !supported || scope == "g" || matches!(sort, "gw" | "sw") {
+            return Err("statPer requires All or Groups and a compatible totals ranking".into());
+        }
+    }
 
     if scope == "g" && [filters.minimum_appearances, filters.maximum_appearances,
         filters.minimum_goals, filters.maximum_goals, filters.minimum_assists, filters.maximum_assists,
@@ -896,6 +980,75 @@ mod tests {
             }
             other => panic!("expected Ok, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn interprets_grouped_clubs_and_validates_their_members() {
+        let groups = json!([
+            ["Leeds United"],
+            ["Arsenal", "Tottenham Hotspur", "Newcastle United"]
+        ]);
+        let result = interpret(&reply(json!({"filters":{"clubsPlayedForGroups":groups}}))).unwrap();
+        let Outcome::Ok(response) = result else {
+            panic!("expected valid groups")
+        };
+        assert_eq!(
+            serde_json::to_value(response.filters.clubs_played_for_groups).unwrap(),
+            groups
+        );
+        let pairs = json!({"clubsPlayedForGroups":[["Manchester City","Manchester United"],["Liverpool","Everton"]],"allClubsPlayedFor":true});
+        let Outcome::Ok(result) = interpret(&reply(json!({"filters":pairs}))).unwrap() else {
+            panic!("expected valid pairs")
+        };
+        assert_eq!(result.filters.all_clubs_played_for, Some(true));
+        for bad in [
+            json!([["Leeds"], []]),
+            json!([["Leeds"], [" "]]),
+            json!([["Leeds"]]),
+        ] {
+            assert!(interpret(&reply(json!({"filters":{"clubsPlayedForGroups":bad}}))).is_err());
+        }
+    }
+
+    #[test]
+    fn interpret_accepts_per_club_and_combined_appearance_thresholds() {
+        for stat_per in [Some("clubspf"), None] {
+            let filters = json!({
+                "clubsPlayedFor": ["Liverpool", "Chelsea"],
+                "allClubsPlayedFor": true,
+                "competitions": ["GB1"],
+                "minimumAppearances": 50,
+                "statPer": stat_per,
+                "statScope": "o",
+                "sortBy": "ap"
+            });
+            let Outcome::Ok(response) = interpret(&reply(json!({"filters": filters}))).unwrap()
+            else {
+                panic!("expected a supported appearance threshold")
+            };
+            assert_eq!(response.filters.stat_per.as_deref(), stat_per);
+            assert_eq!(response.filters.minimum_appearances, Some(50));
+        }
+    }
+
+    #[test]
+    fn interpret_checks_stat_per_against_matching_mode_and_ranking() {
+        let mut filters = json!({"clubsPlayedForGroups":[["Leeds"],["Arsenal","Tottenham"]],
+            "statPer":"clubspf", "minimumGoals":50});
+        assert!(matches!(
+            interpret(&reply(json!({"filters":filters}))),
+            Ok(Outcome::Ok(_))
+        ));
+        filters["allClubsPlayedFor"] = json!(true);
+        assert!(matches!(
+            interpret(&reply(json!({"filters":filters}))),
+            Ok(Outcome::Ok(_))
+        ));
+        filters["sortBy"] = json!("sw");
+        assert!(interpret(&reply(json!({"filters":filters}))).is_err());
+        let flat =
+            json!({"clubsPlayedFor":["Leeds","Arsenal"], "statPer":"clubspf","minimumGoals":1});
+        assert!(interpret(&reply(json!({"filters":flat}))).is_err());
     }
 
     #[test]

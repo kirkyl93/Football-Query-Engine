@@ -1,3 +1,4 @@
+mod individual_limits;
 pub mod models;
 pub mod player_enums;
 mod player_query_builder;

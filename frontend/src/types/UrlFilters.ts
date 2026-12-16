@@ -1,4 +1,9 @@
 export enum UrlFilters {
+    STAT_PER = 'statper',
+    SEASONS_MODE = 'seasonsmode',
+    COMPETITIONS_MODE = 'compsmode',
+    CLUBS_PLAYED_FOR_MODE = 'clubspfmode',
+    CLUBS_PLAYED_AGAINST_MODE = 'clubspamode',
     SEASONS = 'seasons',
     COMPETITIONS = 'comps',
     POSITIONS = 'positions',

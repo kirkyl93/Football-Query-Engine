@@ -10,12 +10,13 @@ import {
     SortOptions,
     StatScope
 } from "../../../types/SearchOptions";
-import {SearchFilterState} from "../../../types/SearchFilterState";
+import {limitUnit, normalizeLimits} from "../lib/statLimits";
+import {SearchFilterState, StatDimension} from "../../../types/SearchFilterState";
 import {ages, heights, homeOrAwayOptions, minutes, penaltyOptions} from "../lib/searchFilterOptions";
 import {createDefaultSearchFilterState} from "../lib/defaultSearchFilter";
 import {validateSearchFilters} from "../lib/searchFilterValidation";
 import {parseOptionalNumber, toggleArrayValue} from "../../../lib/filterStateUtils";
-import {useClubAutocomplete} from "../hooks/useClubAutocomplete";
+import type {MatchOptions} from "./filterBar/MatchToggle";
 import SeasonFilterSection from "./filterBar/SeasonFilterSection";
 import CompetitionFilterSection from "./filterBar/CompetitionFilterSection";
 import PositionFilterSection from "./filterBar/PositionFilterSection";
@@ -41,12 +42,12 @@ const SearchFilterBar: React.FC<SearchFilterBarProps> = (
         onFilterChange,
         onClose,
     }) => {
-    const [localFilterState, setLocalFilterState] = useState<SearchFilterState>(filterState);
+    const [localFilterState, setWorkingState] = useState<SearchFilterState>(filterState);
+    const setLocalFilterState = (change: React.SetStateAction<SearchFilterState>) =>
+        setWorkingState(previous => normalizeLimits(typeof change === "function" ? change(previous) : change));
     const [newCountry, setNewCountry] = useState<string>("");
     const [filteredCountries, setFilteredCountries] = useState<Country[]>([]);
     const [newPlayerName, setNewPlayerName] = useState<string>("");
-    const playedForAutocomplete = useClubAutocomplete();
-    const playedAgainstAutocomplete = useClubAutocomplete();
 
     // Refresh the working copy whenever the drawer opens, so sorts (or
     // anything else) applied elsewhere — e.g. table headers — show up.
@@ -60,39 +61,36 @@ const SearchFilterBar: React.FC<SearchFilterBarProps> = (
     const resetFilters = () => {
         setLocalFilterState(createDefaultSearchFilterState());
         setNewPlayerName("");
-        playedForAutocomplete.clear();
-        playedAgainstAutocomplete.clear();
     };
 
     const setField = <K extends keyof SearchFilterState>(key: K, value: SearchFilterState[K]) => {
         setLocalFilterState(prevState => ({...prevState, [key]: value}));
     };
 
+    function matchOptions<T extends number | string>(
+        dimension: StatDimension, values: T[], all: boolean | undefined, groups: T[][] | undefined,
+        change: (values: T[], all: boolean, groups?: T[][]) => Partial<SearchFilterState>,
+    ): MatchOptions<T> {
+        const unit = limitUnit(localFilterState, dimension);
+        return {
+            limits: unit ? {
+                unit,
+                active: localFilterState.statPer === dimension,
+                current: limitUnit(localFilterState),
+                onChange: enabled => setField("statPer", enabled ? dimension : undefined),
+            } : undefined,
+            values, all: !!all && (!!groups || values.length > 1), groups,
+            onChange: (next, every, grouped) => setLocalFilterState(previous => ({
+                ...previous, ...change(next, every && (!!grouped || next.length > 1), grouped),
+            })),
+        };
+    }
+
     const updateField = <K extends keyof SearchFilterState>(
         key: K,
         updater: (current: SearchFilterState[K]) => SearchFilterState[K],
     ) => {
         setLocalFilterState(prevState => ({...prevState, [key]: updater(prevState[key])}));
-    };
-
-    const handleClubPlayedForSuggestionClick = (suggestion: number) => {
-        playedForAutocomplete.clear();
-        if (localFilterState.clubsPlayedFor !== undefined && !localFilterState.clubsPlayedFor.includes(suggestion)) {
-            setLocalFilterState(prevState => ({
-                ...prevState,
-                clubsPlayedFor: [...prevState.clubsPlayedFor, suggestion]
-            }));
-        }
-    };
-
-    const handleClubPlayedAgainstSuggestionClick = (suggestion: number) => {
-        playedAgainstAutocomplete.clear();
-        if (localFilterState.clubsPlayedAgainst !== undefined && !localFilterState.clubsPlayedAgainst.includes(suggestion)) {
-            setLocalFilterState(prevState => ({
-                ...prevState,
-                clubsPlayedAgainst: [...prevState.clubsPlayedAgainst, suggestion]
-            }));
-        }
     };
 
     const handlePlayerCountryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -132,20 +130,6 @@ const SearchFilterBar: React.FC<SearchFilterBarProps> = (
     };
 
 
-    const handleRemovePlayedForClub = (clubIdToRemove: number) => {
-        setLocalFilterState(prevState => ({
-            ...prevState,
-            clubsPlayedFor: prevState.clubsPlayedFor.filter(club => club !== clubIdToRemove)
-        }));
-    }
-
-    const handleRemovePlayedAgainstClub = (clubIdToRemove: number) => {
-        setLocalFilterState(prevState => ({
-            ...prevState,
-            clubsPlayedAgainst: prevState.clubsPlayedAgainst.filter(club => club !== clubIdToRemove)
-        }));
-    }
-
     const handleRemovePlayerName = (nameToRemove: string) => {
         setLocalFilterState(prevState => ({
             ...prevState,
@@ -175,7 +159,10 @@ const SearchFilterBar: React.FC<SearchFilterBarProps> = (
         setLocalFilterState(previous => {
             const invalid = statScope === StatScope.GAME ? !gameOnlySortOptions.includes(previous.sortBy)
                 : statScope === StatScope.SEASON && previous.sortBy === SortOptions.NUMBER_OF_SEASONS_WITH;
-            return {...previous, statScope, sortBy: invalid ? SortOptions.GOALS : previous.sortBy,
+            return {...previous, statScope,
+                allSeasons: statScope === StatScope.SEASON ? false : previous.allSeasons,
+                seasonsGroups: statScope === StatScope.SEASON ? undefined : previous.seasonsGroups,
+                sortBy: invalid ? SortOptions.GOALS : previous.sortBy,
                 sortDirection: statScope === StatScope.GAME ? 'desc' : invalid || previous.statScope === StatScope.GAME ? undefined : previous.sortDirection};
         });
     };
@@ -212,10 +199,16 @@ const SearchFilterBar: React.FC<SearchFilterBarProps> = (
 
             <div className={shared['filter-drawer-content']}>
                 <SeasonFilterSection
+                    match={localFilterState.statScope === StatScope.SEASON ? undefined : matchOptions(
+                        "seasons", localFilterState.seasons, localFilterState.allSeasons, localFilterState.seasonsGroups,
+                        (seasons, allSeasons, seasonsGroups) => ({seasons, allSeasons, seasonsGroups}))}
                     selectedSeasons={localFilterState.seasons}
-                    onSeasonChange={(e) => updateField('seasons', seasons => toggleArrayValue(seasons, parseInt(e.target.value)))}
+                    onSeasonChange={seasons => setField('seasons', seasons)}
                 />
                 <CompetitionFilterSection
+                    match={matchOptions(
+                        "comps", localFilterState.competitions, localFilterState.allCompetitions, localFilterState.competitionsGroups,
+                        (competitions, allCompetitions, competitionsGroups) => ({competitions, allCompetitions, competitionsGroups}))}
                     selectedCompetitions={localFilterState.competitions}
                     onCompetitionChange={(e) => updateField('competitions', competitions => toggleArrayValue(competitions, e.target.value))}
                 />
@@ -272,24 +265,12 @@ const SearchFilterBar: React.FC<SearchFilterBarProps> = (
                     onRemoveCountry={handleRemovePlayerCountry}
                 />
                 <ClubsFilterSection
-                    clubsPlayedFor={localFilterState.clubsPlayedFor}
-                    clubsPlayedAgainst={localFilterState.clubsPlayedAgainst}
-                    playedFor={{
-                        query: playedForAutocomplete.query,
-                        suggestions: playedForAutocomplete.suggestions,
-                        isDropdownVisible: playedForAutocomplete.isDropdownVisible,
-                        onQueryChange: (e) => playedForAutocomplete.setQuery(e.target.value),
-                        onSuggestionClick: handleClubPlayedForSuggestionClick,
-                    }}
-                    playedAgainst={{
-                        query: playedAgainstAutocomplete.query,
-                        suggestions: playedAgainstAutocomplete.suggestions,
-                        isDropdownVisible: playedAgainstAutocomplete.isDropdownVisible,
-                        onQueryChange: (e) => playedAgainstAutocomplete.setQuery(e.target.value),
-                        onSuggestionClick: handleClubPlayedAgainstSuggestionClick,
-                    }}
-                    onRemovePlayedForClub={handleRemovePlayedForClub}
-                    onRemovePlayedAgainstClub={handleRemovePlayedAgainstClub}
+                    matchFor={matchOptions(
+                        "clubspf", localFilterState.clubsPlayedFor, localFilterState.allClubsPlayedFor, localFilterState.clubsPlayedForGroups,
+                        (clubsPlayedFor, allClubsPlayedFor, clubsPlayedForGroups) => ({clubsPlayedFor, allClubsPlayedFor, clubsPlayedForGroups}))}
+                    matchAgainst={matchOptions(
+                        "clubspa", localFilterState.clubsPlayedAgainst, localFilterState.allClubsPlayedAgainst, localFilterState.clubsPlayedAgainstGroups,
+                        (clubsPlayedAgainst, allClubsPlayedAgainst, clubsPlayedAgainstGroups) => ({clubsPlayedAgainst, allClubsPlayedAgainst, clubsPlayedAgainstGroups}))}
                 />
                 <SubstitutesFilterSection
                     subsOnly={localFilterState.subsOnly}

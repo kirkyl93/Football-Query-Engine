@@ -2,7 +2,7 @@ use crate::services::errors::db_list_result;
 use crate::services::player::models::SortOption::NumberOfSeasonsWith;
 use crate::services::player::models::{ProcessedSearchParams, SearchParams, StatScope};
 use crate::services::player::player_query_builder::{
-    PlayerFilterMethods, PlayerMinuteFilterMethods, TotalsKind, get_goals_calculation,
+    MatchSource, PlayerFilterMethods, PlayerMinuteFilterMethods, TotalsKind, get_goals_calculation,
 };
 use crate::services::player::sql_models::PlayerNumberOfGamesOrSeasonsResult;
 use actix_web::{HttpResponse, get, web};
@@ -35,9 +35,33 @@ pub(crate) fn construct_number_of_games_or_seasons_query_from_params(
     }
 }
 
+// Carry only the extra dimensions requested by All or Groups through the per-season
+// aggregation. UNNEST pads shorter arrays with NULL, ignored by COUNT(DISTINCT).
+fn season_dimensions(params: &ProcessedSearchParams) -> (String, String) {
+    let mut columns = String::new();
+    let mut arrays = vec!["ps.unique_clubs_played_for"];
+    let mut names = vec!["club_id"];
+    if params.required.opponents.is_some() {
+        columns.push_str(
+            ", ARRAY_AGG(DISTINCT CASE WHEN c.club_id = g.home_club_id
+            THEN g.away_club_id ELSE g.home_club_id END) AS opponents",
+        );
+        arrays.push("ps.opponents");
+        names.push("opponent_id");
+    }
+    if params.required.competitions.is_some() {
+        columns.push_str(", ARRAY_AGG(DISTINCT g.competition_id) AS competitions");
+        arrays.push("ps.competitions");
+        names.push("competition_id");
+    }
+    let unnest = format!("UNNEST({}) AS d({})", arrays.join(", "), names.join(", "));
+    (columns, unnest)
+}
+
 fn build_number_of_seasons_query_from_events(
     params: ProcessedSearchParams,
 ) -> QueryBuilder<Postgres> {
+    let (dimensions, unnest) = season_dimensions(&params);
     let goals_calculation = get_goals_calculation(&params.penalty, TotalsKind::PerSeason);
 
     let mut query = QueryBuilder::new("");
@@ -45,7 +69,7 @@ fn build_number_of_seasons_query_from_events(
     query.construct_appearances_table_using_minute_filters(&params).push(",
 
         player_season_goals AS (
-        SELECT a.player_id, a.player_name, p.image_url, p.country_of_citizenship, p.sub_position, ARRAY_AGG(DISTINCT c.club_id) AS unique_clubs_played_for,
+        SELECT a.player_id, a.player_name, p.image_url, p.country_of_citizenship, p.sub_position, ARRAY_AGG(DISTINCT c.club_id) AS unique_clubs_played_for").push(dimensions).push(",
         COUNT(DISTINCT a.game_id) AS total_appearances, g.season, ").push(goals_calculation).push(" AS total_goals, SUM(a.assists) AS total_assists,
         SUM(a.yellow_cards) AS total_yellow_cards,
         SUM(a.red_cards) AS total_red_cards
@@ -68,11 +92,11 @@ fn build_number_of_seasons_query_from_events(
         COUNT(DISTINCT ps.season) AS number_of_seasons
         FROM
             player_season_goals ps,
-            LATERAL UNNEST(ps.unique_clubs_played_for) AS club_id
+            LATERAL ").push(unnest).push("
         WHERE
             1 = 1")
         .add_season_filters(&params).push("
-        GROUP BY ps.player_id, ps.player_name, ps.image_url, ps.country_of_citizenship, ps.sub_position
+        GROUP BY ps.player_id, ps.player_name, ps.image_url, ps.country_of_citizenship, ps.sub_position HAVING TRUE").require_matches(&params.required, MatchSource::QualifyingSeasons).push("
         ORDER BY number_of_seasons ").push(params.direction.as_sql()).push(", ps.player_name")
         .add_player_pagination(params.pagination);
 
@@ -126,6 +150,8 @@ fn build_number_of_games_query_from_appearances(
         } else {
             ""
         })
+        .push(" HAVING TRUE")
+        .require_matches(&params.required, MatchSource::Direct)
         .push(
             "
         ORDER BY number_of_games ",
@@ -162,7 +188,7 @@ fn build_number_of_games_query_from_events(
             WHERE a.appearances > 0")
         .add_game_filters(goals_calculation, &params).push("
             GROUP BY a.player_id, player_name, p.image_url, p.country_of_citizenship, p.sub_position")
-        .push(if params.scope == StatScope::Season {", g.season"} else {""}).push("
+        .push(if params.scope == StatScope::Season {", g.season"} else {""}).push(" HAVING TRUE").require_matches(&params.required, MatchSource::Minute).push("
         ORDER BY number_of_games ").push(params.direction.as_sql()).push(", player_name")
         .add_player_pagination(params.pagination);
 
@@ -172,13 +198,14 @@ fn build_number_of_games_query_from_events(
 fn build_number_of_seasons_query_from_appearances(
     params: ProcessedSearchParams,
 ) -> QueryBuilder<Postgres> {
+    let (dimensions, unnest) = season_dimensions(&params);
     let goals_calculation = get_goals_calculation(&params.penalty, TotalsKind::PerSeason);
 
     let mut query = QueryBuilder::new("");
 
     query.push("
     WITH player_season_goals AS (
-        SELECT a.player_id, a.player_name, p.image_url, p.country_of_citizenship, p.sub_position, ARRAY_AGG(DISTINCT c.club_id) AS unique_clubs_played_for,
+        SELECT a.player_id, a.player_name, p.image_url, p.country_of_citizenship, p.sub_position, ARRAY_AGG(DISTINCT c.club_id) AS unique_clubs_played_for").push(dimensions).push(",
         COUNT(DISTINCT a.game_id) AS total_appearances, g.season, ");
     query.push(goals_calculation).push(" AS total_goals, SUM(a.assists) AS total_assists,
         SUM(a.yellow_cards) AS total_yellow_cards,
@@ -204,10 +231,10 @@ fn build_number_of_seasons_query_from_appearances(
         COUNT(DISTINCT ps.season) AS number_of_seasons
         FROM
             player_season_goals ps,
-            LATERAL UNNEST(ps.unique_clubs_played_for) AS club_id
+            LATERAL ").push(unnest).push("
         WHERE 1 = 1")
         .add_season_filters(&params).push("
-        GROUP BY ps.player_id, ps.player_name, ps.image_url, ps.country_of_citizenship, ps.sub_position
+        GROUP BY ps.player_id, ps.player_name, ps.image_url, ps.country_of_citizenship, ps.sub_position HAVING TRUE").require_matches(&params.required, MatchSource::QualifyingSeasons).push("
         ORDER BY number_of_seasons ").push(params.direction.as_sql()).push(", ps.player_name")
         .add_player_pagination(params.pagination);
 
@@ -403,11 +430,19 @@ impl OccurrenceFilters for QueryBuilder<Postgres> {
         self.add_stat_bound("a.yellow_cards", StatBound::Maximum, maximum_yellow_cards)
     }
 
-    fn add_minimum_game_red_cards(&mut self, reds_calculation: &str, minimum_red_cards: i32) -> &mut Self {
+    fn add_minimum_game_red_cards(
+        &mut self,
+        reds_calculation: &str,
+        minimum_red_cards: i32,
+    ) -> &mut Self {
         self.add_stat_bound(reds_calculation, StatBound::Minimum, minimum_red_cards)
     }
 
-    fn add_maximum_game_red_cards(&mut self, reds_calculation: &str, maximum_red_cards: i32) -> &mut Self {
+    fn add_maximum_game_red_cards(
+        &mut self,
+        reds_calculation: &str,
+        maximum_red_cards: i32,
+    ) -> &mut Self {
         self.add_stat_bound(reds_calculation, StatBound::Maximum, maximum_red_cards)
     }
 
@@ -427,7 +462,11 @@ impl OccurrenceFilters for QueryBuilder<Postgres> {
         self.add_stat_bound("assists", StatBound::Maximum, maximum_assists)
     }
 
-    fn add_minimum_game_goals_and_assists(&mut self, goals_calculation: &str, minimum_goals_and_assists: i32) -> &mut Self {
+    fn add_minimum_game_goals_and_assists(
+        &mut self,
+        goals_calculation: &str,
+        minimum_goals_and_assists: i32,
+    ) -> &mut Self {
         self.add_stat_bound(
             &format!("{goals_calculation} + assists"),
             StatBound::Minimum,
@@ -435,7 +474,11 @@ impl OccurrenceFilters for QueryBuilder<Postgres> {
         )
     }
 
-    fn add_maximum_game_goals_and_assists(&mut self, goals_calculation: &str, maximum_goals_and_assists: i32) -> &mut Self {
+    fn add_maximum_game_goals_and_assists(
+        &mut self,
+        goals_calculation: &str,
+        maximum_goals_and_assists: i32,
+    ) -> &mut Self {
         self.add_stat_bound(
             &format!("{goals_calculation} + assists"),
             StatBound::Maximum,

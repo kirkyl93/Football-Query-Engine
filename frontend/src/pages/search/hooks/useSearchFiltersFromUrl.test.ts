@@ -1,3 +1,4 @@
+import {searchFiltersForApi} from '../../../lib/SearchUrlUtils';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { HomeOrAwayOptions, PenaltyOptions, SortOptions, StatScope } from '../../../types/SearchOptions';
@@ -87,4 +88,42 @@ it.each([SortOptions.GOALS, SortOptions.APPEARANCES, SortOptions.NUMBER_OF_SEASO
 it('normalizes old individual-game URLs to the supported most-first rankings', () => {
     const {result} = renderHook(() => useSearchFiltersFromUrl('?scope=g&sort=y&direction=asc'));
     expect(result.current).toMatchObject({statScope: StatScope.GAME, sortBy: SortOptions.GOALS, sortDirection: 'desc'});
+});
+
+it('restores match modes from links and forwards them to the search and quiz APIs', () => {
+    const query = 'clubspf=985,11&clubspfmode=all&clubspa=3,4&clubspamode=all&comps=GB1,CL&compsmode=all&seasons=2024,2025&seasonsmode=all';
+    const {result} = renderHook(() => useSearchFiltersFromUrl(query));
+    expect(result.current).toMatchObject({allClubsPlayedFor: true, allClubsPlayedAgainst: true, allCompetitions: true, allSeasons: true});
+    const params = searchFiltersForApi(filterStateToSearchParams(result.current));
+    new URLSearchParams(query).forEach((value, key) => expect(params.get(key)).toBe(value));
+});
+
+it('preserves each group through shared URLs and quiz API requests', () => {
+    const params = new URLSearchParams({
+        clubspf: '399|11,148,762', clubspfmode: 'groups', clubspa: '22,23|24', clubspamode: 'groups',
+        comps: 'GB1|CL,ES1', compsmode: 'groups', seasons: '2022,2023|2024,2025', seasonsmode: 'groups',
+    });
+    const {result} = renderHook(() => useSearchFiltersFromUrl(params.toString()));
+    expect(result.current).toMatchObject({
+        clubsPlayedFor: [399,11,148,762], clubsPlayedForGroups: [[399],[11,148,762]],
+        clubsPlayedAgainstGroups: [[22,23],[24]], competitionsGroups: [['GB1'],['CL','ES1']],
+        seasonsGroups: [[2022,2023],[2024,2025]],
+    });
+    const api = searchFiltersForApi(filterStateToSearchParams(result.current));
+    params.forEach((value, key) => expect(api.get(key)).toBe(value));
+});
+
+it('preserves Any group alongside All groups in search and quiz requests', () => {
+    const params = new URLSearchParams({
+        statper: 'clubspf', ming: '50', clubspf: '281,985|31,29', clubspfmode: 'anygroups', clubspa: '11|148,762', clubspamode: 'groups',
+        comps: 'GB1,CL|ES1,EL', compsmode: 'anygroups', seasons: '2020,2021|2023,2024', seasonsmode: 'anygroups',
+    });
+    const {result} = renderHook(() => useSearchFiltersFromUrl(params.toString()));
+    expect(result.current).toMatchObject({
+        clubsPlayedForGroups: [[281,985],[31,29]], allClubsPlayedFor: true,
+        clubsPlayedAgainstGroups: [[11],[148,762]], allClubsPlayedAgainst: false,
+        allCompetitions: true, allSeasons: true,
+    });
+    const api = searchFiltersForApi(filterStateToSearchParams(result.current));
+    params.forEach((value, key) => expect(api.get(key)).toBe(value));
 });

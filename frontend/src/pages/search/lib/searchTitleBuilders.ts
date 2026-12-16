@@ -1,3 +1,6 @@
+import {limitUnit} from "./statLimits";
+import {getClubName} from "../../../lib/ClubDirectory";
+import {formatSeason} from "../../../lib/DateUtils";
 import {SORT_DIRECTIONS} from "./columnSort";
 import {SearchFilterState} from "../../../types/SearchFilterState";
 import {
@@ -9,7 +12,6 @@ import {
 } from "../../../types/SearchOptions";
 import {
     describeAge,
-    describeCompetitions,
     describeRange,
     describeSeasons,
     describeSpan,
@@ -67,8 +69,9 @@ export const sortCriteriaTitle = (filterState: SearchFilterState): string => {
             ? `no ${zeroLabel}`
             : describeRange(min, max, singular, plural);
 
-        return joinClauses(
-            filterState.sortBy !== SortOptions.NUMBER_OF_GAMES_WITH ? describeRange(filterState.minimumAppearances === 0 ? undefined : filterState.minimumAppearances, filterState.maximumAppearances, "appearance", "appearances") + ((filterState.statScope === StatScope.SEASON || filterState.sortBy === SortOptions.NUMBER_OF_SEASONS_WITH) && ((filterState.minimumAppearances ?? 0) > 0 || filterState.maximumAppearances !== undefined) ? ' per season' : '') : '',
+        const unit = limitUnit(filterState);
+        const criteria = joinClauses(
+            filterState.sortBy !== SortOptions.NUMBER_OF_GAMES_WITH ? describeRange(filterState.minimumAppearances === 0 ? undefined : filterState.minimumAppearances, filterState.maximumAppearances, "appearance", "appearances") + (!unit && (filterState.statScope === StatScope.SEASON || filterState.sortBy === SortOptions.NUMBER_OF_SEASONS_WITH) && ((filterState.minimumAppearances ?? 0) > 0 || filterState.maximumAppearances !== undefined) ? ' per season' : '') : '',
             describeStatRange(filterState.minimumGoals, filterState.maximumGoals, "goal"),
             describeStatRange(filterState.minimumAssists, filterState.maximumAssists, "assist"),
             describeStatRange(
@@ -81,6 +84,7 @@ export const sortCriteriaTitle = (filterState: SearchFilterState): string => {
             describeStatRange(filterState.minimumYellowCards, filterState.maximumYellowCards, "yellow card"),
             describeStatRange(filterState.minimumRedCards, filterState.maximumRedCards, "red card"),
         );
+        return unit && criteria ? "Per " + unit + " — " + criteria : criteria;
     }
 
     return "";
@@ -98,11 +102,39 @@ export const statScopeTitle = (filterState: SearchFilterState): string => {
     return "";
 };
 
-export const competitionsTitle = (filterState: SearchFilterState): string =>
-    describeCompetitions(filterState.competitions.map(findCompetitionNameById));
+function describeMatches<T>(values: T[], all: boolean | undefined, groups: T[][] | undefined,
+    describe: (items: T[], every: boolean) => string): string {
+    if (!groups?.length) return describe(values, !!all);
+    return groups.map(group => {
+        const members = describe(group, !!all);
+        return group.length > 1 ? "(" + members + ")" : members;
+    }).join(all ? " OR " : " AND ");
+}
 
-export const seasonsTitle = (filterState: SearchFilterState): string =>
-    describeSeasons(filterState.seasons);
+export const competitionsTitle = (state: SearchFilterState): string =>
+    describeMatches(state.competitions, state.allCompetitions, state.competitionsGroups, (ids, all) => {
+        if (!ids.length) return "all comps";
+        if (ids.length >= 10) return (all ? "all " : "any of ") + ids.length + " competitions";
+        return ids.map(findCompetitionNameById).join(all ? " AND " : " OR ");
+    });
+
+export const seasonsTitle = (state: SearchFilterState): string => {
+    const perSeason = state.statScope === StatScope.SEASON;
+    return describeMatches(state.seasons, !perSeason && state.allSeasons,
+        perSeason ? undefined : state.seasonsGroups, (seasons, all) => {
+            if (seasons.length < 2) return describeSeasons(seasons);
+            const sorted = [...seasons].sort((a, b) => a - b);
+            if (sorted.length > 2 && sorted.at(-1)! - sorted[0] === sorted.length - 1) {
+                return (all ? "every season " : "any season ") + describeSeasons(sorted);
+            }
+            if (sorted.length >= 10) return (all ? "all " : "any of ") + sorted.length + " seasons";
+            return sorted.map(formatSeason).join(all ? " AND " : " OR ");
+        });
+};
+
+export const clubsTitle = (ids: number[], all?: boolean, groups?: number[][]): string =>
+    describeMatches(ids, all, groups, (clubs, every) =>
+        clubs.map(getClubName).join(every ? " AND " : " OR "));
 
 export const positionTitle = (filterState: SearchFilterState): string =>
     joinList(filterState.positions);
@@ -197,6 +229,10 @@ export const constructSearchTitle = (filterState: SearchFilterState): string => 
         subsTitle(filterState),
         pensTitle(filterState),
         homeOrAwayTitle(filterState),
+        filterState.clubsPlayedFor.length ? "playing for " + clubsTitle(filterState.clubsPlayedFor,
+            filterState.allClubsPlayedFor, filterState.clubsPlayedForGroups) : "",
+        filterState.clubsPlayedAgainst.length ? "playing against " + clubsTitle(filterState.clubsPlayedAgainst,
+            filterState.allClubsPlayedAgainst, filterState.clubsPlayedAgainstGroups) : "",
     );
 
     return criteria ? `${headline}: ${criteria}` : headline;

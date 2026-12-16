@@ -1,85 +1,68 @@
+import {MatchToggle, type MatchOptions, type PickerProps} from "./MatchToggle";
 import React from "react";
-import {Club} from "../../../../types/Club";
+import {useClubAutocomplete} from "../../hooks/useClubAutocomplete";
+import styles from "./MatchToggle.module.css";
 import {getClubName} from "../../../../lib/ClubDirectory";
 import FilterSection from "../../../../components/FilterSection";
 import {clubsSummary} from "../../lib/filterSummaries";
 import shared from '../../../../styles/shared.module.css';
 
-interface ClubAutocompleteProps {
-    query: string;
-    suggestions: Club[];
-    isDropdownVisible: boolean;
-    onQueryChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-    onSuggestionClick: (clubId: number) => void;
-}
-
 interface ClubsFilterSectionProps {
-    clubsPlayedFor: number[];
-    clubsPlayedAgainst: number[];
-    playedFor: ClubAutocompleteProps;
-    playedAgainst: ClubAutocompleteProps;
-    onRemovePlayedForClub: (clubId: number) => void;
-    onRemovePlayedAgainstClub: (clubId: number) => void;
+    matchFor: MatchOptions<number>;
+    matchAgainst: MatchOptions<number>;
 }
 
-const badgeUrl = (clubId: number | string) =>
-    `https://tmssl.akamaized.net/images/wappen/head/${encodeURIComponent(clubId)}.png`;
+const badgeUrl = (clubId: number) =>
+    "https://tmssl.akamaized.net/images/wappen/head/" + clubId + ".png";
 
-const clubInputBlock = (
-    placeholder: string,
-    autocomplete: ClubAutocompleteProps,
-    selectedClubIds: number[],
-    selectedListClassName: string,
-    onRemoveClub: (clubId: number) => void,
-) => (
-    <div className={shared['player-name-and-club-dropdown-content']}>
-        <input
-            type="text"
-            placeholder={placeholder}
-            value={autocomplete.query}
-            onChange={autocomplete.onQueryChange}
-        />
-        {autocomplete.isDropdownVisible && autocomplete.suggestions.length > 0 && (
-            <ul className={shared['suggestions-dropdown']}>
-                {autocomplete.suggestions.map((suggestion, index) => (
-                    <li key={index}
-                        className={shared['suggestion-item']}
-                        onClick={() => autocomplete.onSuggestionClick(suggestion.club_id)}
-                    >
-                                <img
-                                    className={shared['club-badge']}
-                                    alt={suggestion.name}
-                                    src={badgeUrl(suggestion.club_id)}
-                                />
-                        {suggestion.name}
-                    </li>
-                ))}
+function ClubPicker({label, values, onChange}: PickerProps<number>) {
+    const autocomplete = useClubAutocomplete();
+    const choices = autocomplete.suggestions.filter(club => !values.includes(club.club_id));
+    return <div className={shared["player-name-and-club-dropdown-content"]}>
+        <input type="text" placeholder={label} aria-label={label} value={autocomplete.query}
+            onChange={event => autocomplete.setQuery(event.target.value)}/>
+        {autocomplete.isDropdownVisible && choices.length > 0 && (
+            <ul className={shared["suggestions-dropdown"]}>
+                {choices.map(club => <li key={club.club_id}>
+                    <button type="button" className={shared["suggestion-item"] + " " + styles.suggestion}
+                        onClick={() => {
+                            autocomplete.clear();
+                            onChange([...values, club.club_id]);
+                        }}>
+                        <img alt="" src={badgeUrl(club.club_id)}/>
+                        {club.name}
+                    </button>
+                </li>)}
             </ul>
         )}
-        <div className={selectedListClassName}>
-            {(selectedClubIds || []).map((club, index) => (
-                <span key={index} className={shared['club-name-item']} title={getClubName(club)}>
-                            <img
-                                className={shared['club-badge']}
-                                alt={getClubName(club)}
-                                src={badgeUrl(club)}
-                            />
-                    {getClubName(club)}
-                    <button onClick={() => onRemoveClub(club)}>x</button>
-                </span>
-            ))}
+        <div className={shared["club-names-list"]}>
+            {values.map(id => <span key={id} className={shared["club-name-item"]}>
+                <img alt="" src={badgeUrl(id)}/>
+                {getClubName(id)}
+                <button type="button" aria-label={"Remove " + getClubName(id)}
+                    onClick={() => onChange(values.filter(value => value !== id))}>×</button>
+            </span>)}
         </div>
-    </div>
-);
+    </div>;
+}
 
-const ClubsFilterSection: React.FC<ClubsFilterSectionProps> = ({
-    clubsPlayedFor,
-    clubsPlayedAgainst,
-    playedFor,
-    playedAgainst,
-    onRemovePlayedForClub,
-    onRemovePlayedAgainstClub,
-}) => {
+function ClubFilter({label, match}: {label: string; match: MatchOptions<number>}) {
+    return <>
+        {match.groups ? <strong>{label}</strong> :
+            <ClubPicker label={label} values={match.values} onChange={values => match.onChange(values, match.all)}/>}
+        <MatchToggle label={label.toLowerCase()} match={match} picker={props => <ClubPicker {...props}/>}/>
+    </>;
+}
+
+function modeSummary(match: MatchOptions<number>) {
+    const mode = match.groups ? (match.all ? "any of " : "all ") + match.groups.length + " groups" :
+        (match.all ? "all" : "any") + " (" + match.values.length + ")";
+    return match.limits?.active ? mode + " · per " + match.limits.unit : mode;
+}
+
+const ClubsFilterSection: React.FC<ClubsFilterSectionProps> = ({matchFor, matchAgainst}) => {
+    const clubsPlayedFor = matchFor.values;
+    const clubsPlayedAgainst = matchAgainst.values;
     const totalClubs = clubsPlayedFor.length + clubsPlayedAgainst.length;
     const clubBadges = (clubIds: number[], keyPrefix: string, title: string) => (
         <span className={shared['summary-inline']}>
@@ -95,19 +78,23 @@ const ClubsFilterSection: React.FC<ClubsFilterSectionProps> = ({
             ))}
         </span>
     );
-    const clubSummary =
-        totalClubs === 0 || totalClubs > 4
-            ? clubsSummary(clubsPlayedFor, clubsPlayedAgainst)
-            : (
-                <>
-                    {clubsPlayedFor.length > 0 && clubBadges(clubsPlayedFor, "for", "For")}
-                    {clubsPlayedAgainst.length > 0 && clubBadges(clubsPlayedAgainst, "against", "Against")}
-                </>
-            );
+    // Stack the two modes so neither gets clipped in a narrow drawer.
+    const clubSummary = matchFor.groups || matchAgainst.groups || matchFor.all || matchAgainst.all ? (
+        <>
+            {clubsPlayedFor.length > 0 && <span>For {modeSummary(matchFor)}</span>}
+            {clubsPlayedFor.length > 0 && clubsPlayedAgainst.length > 0 && <br/>}
+            {clubsPlayedAgainst.length > 0 && <span>Against {modeSummary(matchAgainst)}</span>}
+        </>
+    ) : totalClubs === 0 || totalClubs > 4 ? clubsSummary(clubsPlayedFor, clubsPlayedAgainst) : (
+        <>
+            {clubsPlayedFor.length > 0 && clubBadges(clubsPlayedFor, "for", "For")}
+            {clubsPlayedAgainst.length > 0 && clubBadges(clubsPlayedAgainst, "against", "Against")}
+        </>
+    );
     return (
         <FilterSection title="CLUBS" summary={clubSummary}>
-            {clubInputBlock("Clubs played for", playedFor, clubsPlayedFor, "player-names-and-clubs-list", onRemovePlayedForClub)}
-            {clubInputBlock("Clubs played against", playedAgainst, clubsPlayedAgainst, "club-names-list", onRemovePlayedAgainstClub)}
+            <ClubFilter label="Clubs played for" match={matchFor}/>
+            <ClubFilter label="Clubs played against" match={matchAgainst}/>
         </FilterSection>
     );
 };

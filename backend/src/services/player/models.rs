@@ -11,11 +11,21 @@ pub const DEFAULT_MINUTE_TO: i32 = 120;
 const DEFAULT_SEARCH_LIMIT: i32 = 50;
 const MAX_SEARCH_LIMIT: i32 = 100;
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Clone, Serialize, Deserialize, Default)]
 pub struct SearchParams {
     pub page: Option<i32>,
     pub limit: Option<i32>,
     pub seasons: Option<String>,
+    #[serde(rename = "statper")]
+    pub stat_per: Option<String>,
+    #[serde(rename = "seasonsmode")]
+    pub seasons_mode: Option<String>,
+    #[serde(rename = "compsmode")]
+    pub competitions_mode: Option<String>,
+    #[serde(rename = "clubspfmode")]
+    pub clubs_played_for_mode: Option<String>,
+    #[serde(rename = "clubspamode")]
+    pub clubs_played_against_mode: Option<String>,
     #[serde(rename = "comps")]
     pub competitions: Option<String>,
     pub positions: Option<String>,
@@ -76,14 +86,51 @@ pub struct SearchParams {
     pub maximum_red_cards: Option<i32>,
 }
 
-/// Lenient CSV parsing: unparseable tokens are ignored (documented).
-fn parse_csv_i32(raw: Option<&String>) -> Vec<i32> {
-    raw.map(|s| {
-        s.split(',')
-            .filter_map(|part| part.trim().parse::<i32>().ok())
-            .collect()
-    })
-    .unwrap_or_default()
+// Commas separate members, pipes separate groups. The flat
+// selection still drives WHERE and the details view, so rows are never duplicated.
+fn parse_selection<T: Copy + Eq + std::hash::Hash>(
+    raw: Option<&str>,
+    mode: Option<&str>,
+    parse: impl Fn(&str) -> Option<T>,
+) -> (Vec<T>, Option<MatchRule<T>>) {
+    let Some(raw) = raw else {
+        return (vec![], None);
+    };
+    let grouped = matches!(mode, Some("groups" | "anygroups"));
+    let mut seen = std::collections::HashSet::new();
+    let mut values = Vec::new();
+    let mut groups = Vec::new();
+    for part in raw.split('|') {
+        let mut group = Vec::new();
+        let mut valid = true;
+        let mut members = std::collections::HashSet::new();
+        for token in part.split(',') {
+            let Some(value) = parse(token.trim()) else {
+                valid = false;
+                continue;
+            };
+            if seen.insert(value) {
+                values.push(value);
+            }
+            if grouped && members.insert(value) {
+                group.push(value);
+            }
+        }
+        if grouped {
+            // A missing member must never make a required pair easier to match.
+            if !valid && mode == Some("anygroups") {
+                group.clear();
+            }
+            groups.push(group);
+        }
+    }
+    let rule = match mode {
+        Some("groups") if groups.len() > 1 => Some(MatchRule::AllGroups(groups)),
+        Some("anygroups") if groups.len() > 1 => Some(MatchRule::AnyGroup(groups)),
+        Some("all") if values.len() > 1 => Some(MatchRule::All(values.len() as i64)),
+        _ => None,
+    };
+    (values, rule)
 }
 
 fn parse_csv_strings(raw: Option<&String>) -> Vec<String> {
@@ -100,16 +147,14 @@ impl SearchParams {
     /// Infallible by design (lenient defaults, no new 400s).
     /// Unknown codes fall back to defaults; bad numbers are skipped.
     pub fn to_processed(&self) -> ProcessedSearchParams {
-        let competitions: Vec<Competition> = self
-            .competitions
-            .as_ref()
-            .map(|c| {
-                c.split(',')
-                    .map(|code| Competition::from_code(code.trim()))
-                    .filter(|c| *c != Competition::Missing)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let (competitions, competition_rule) = parse_selection(
+            self.competitions.as_deref(),
+            self.competitions_mode.as_deref(),
+            |code| {
+                let competition = Competition::from_code(code);
+                (competition != Competition::Missing).then_some(competition)
+            },
+        );
 
         let positions: Vec<PlayerSubPosition> = self
             .positions
@@ -147,7 +192,37 @@ impl SearchParams {
             (minute_to, minute_from)
         };
 
+        let scope = StatScope::from_code(self.scope.as_deref().unwrap_or_default());
+        let number = |token: &str| token.parse::<i32>().ok();
+        let (seasons, season_rule) = parse_selection(
+            self.seasons.as_deref(),
+            self.seasons_mode.as_deref(),
+            number,
+        );
+        let (clubs_played_for, clubs) = parse_selection(
+            self.clubs_played_for.as_deref(),
+            self.clubs_played_for_mode.as_deref(),
+            number,
+        );
+        let (clubs_played_against, opponents) = parse_selection(
+            self.clubs_played_against.as_deref(),
+            self.clubs_played_against_mode.as_deref(),
+            number,
+        );
+        let required = RequiredMatches {
+            seasons: if scope == StatScope::Season {
+                None
+            } else {
+                season_rule
+            },
+            competitions: competition_rule,
+            clubs,
+            opponents,
+        };
+
         ProcessedSearchParams {
+            stat_per: self.stat_per.clone(),
+            required,
             pagination: Some(Pagination {
                 page: self.page.unwrap_or(0).max(0),
                 limit: self
@@ -186,19 +261,19 @@ impl SearchParams {
                 min_red_cards: self.minimum_red_cards.unwrap_or(-1).max(-1),
                 max_red_cards: self.maximum_red_cards.unwrap_or(-1).max(-1),
             },
-            seasons: parse_csv_i32(self.seasons.as_ref()),
+            seasons,
             competitions,
             positions,
             names: parse_csv_strings(self.names.as_ref()),
             player_ids: Vec::new(),
             countries,
-            clubs_played_for: parse_csv_i32(self.clubs_played_for.as_ref()),
-            clubs_played_against: parse_csv_i32(self.clubs_played_against.as_ref()),
+            clubs_played_for,
+            clubs_played_against,
             penalty: PenaltyOption::from_code(self.penalty.clone().unwrap_or_default().as_str()),
             home_or_away: HomeAwayOption::from_code(
                 self.home_or_away.clone().unwrap_or_default().as_str(),
             ),
-            scope: StatScope::from_code(self.scope.clone().unwrap_or_default().as_str()),
+            scope,
             sort: SortOption::from_code(self.sort.clone().unwrap_or_default().as_str()),
             direction: SortDirection::resolve(
                 self.direction.as_deref(),
@@ -207,8 +282,26 @@ impl SearchParams {
         }
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MatchRule<T> {
+    All(i64),
+    AllGroups(Vec<Vec<T>>),
+    AnyGroup(Vec<Vec<T>>),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RequiredMatches {
+    pub seasons: Option<MatchRule<i32>>,
+    pub competitions: Option<MatchRule<Competition>>,
+    pub clubs: Option<MatchRule<i32>>,
+    pub opponents: Option<MatchRule<i32>>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessedSearchParams {
+    pub stat_per: Option<String>,
+    pub required: RequiredMatches,
     pub pagination: Option<Pagination>,
     pub minute_window: MinuteWindow,
     pub age: AgeRange,
@@ -489,6 +582,7 @@ mod tests {
             maximum_red_cards: None,
             direction: None,
             maximum_appearances: None,
+            ..Default::default()
         };
 
         let result = params.to_processed();

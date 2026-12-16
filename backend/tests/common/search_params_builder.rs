@@ -6,7 +6,39 @@ use football_game::services::player::models::{
     HomeAwayOption, PenaltyOption, SearchParams, SortOption, StatScope,
 };
 use football_game::services::player::player_enums::PlayerSubPosition;
-#[derive(Default)]
+
+#[derive(Clone, Copy)]
+pub enum GroupMode {
+    AllGroups,
+    AnyGroup,
+}
+
+impl GroupMode {
+    fn code(self) -> String {
+        match self {
+            Self::AllGroups => "groups",
+            Self::AnyGroup => "anygroups",
+        }
+        .into()
+    }
+}
+
+pub enum StatPer {
+    Club,
+    Opponent,
+    Season,
+    Competition,
+}
+
+fn encode_groups<T>(groups: &[&[T]], code: impl Fn(&T) -> String) -> String {
+    groups
+        .iter()
+        .map(|group| group.iter().map(&code).collect::<Vec<_>>().join(","))
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+#[derive(Default, Clone)]
 pub struct SearchParamsBuilder {
     params: SearchParams,
 }
@@ -16,6 +48,26 @@ impl SearchParamsBuilder {
         Self {
             params: SearchParams::default(),
         }
+    }
+
+    pub fn appearance_sources() -> [Self; 2] {
+        [
+            Self::new(),
+            Self::new().minute_played_from(1).minute_played_to(90),
+        ]
+    }
+
+    pub fn stat_per(mut self, dimension: StatPer) -> Self {
+        self.params.stat_per = Some(
+            match dimension {
+                StatPer::Club => "clubspf",
+                StatPer::Opponent => "clubspa",
+                StatPer::Season => "seasons",
+                StatPer::Competition => "comps",
+            }
+            .into(),
+        );
+        self
     }
 
     pub fn page(mut self, page: i32) -> Self {
@@ -28,6 +80,17 @@ impl SearchParamsBuilder {
         self
     }
 
+    pub fn all_seasons(mut self, values: Vec<i32>) -> Self {
+        self.params.seasons_mode = Some("all".into());
+        self.seasons(values)
+    }
+
+    pub fn season_groups(mut self, mode: GroupMode, groups: &[&[i32]]) -> Self {
+        self.params.seasons = Some(encode_groups(groups, i32::to_string));
+        self.params.seasons_mode = Some(mode.code());
+        self
+    }
+
     pub fn seasons(mut self, seasons: Vec<i32>) -> Self {
         self.params.seasons = Some(
             seasons
@@ -36,6 +99,17 @@ impl SearchParamsBuilder {
                 .collect::<Vec<String>>()
                 .join(","),
         );
+        self
+    }
+
+    pub fn all_competitions(mut self, values: Vec<Competition>) -> Self {
+        self.params.competitions_mode = Some("all".into());
+        self.competitions(values)
+    }
+
+    pub fn competition_groups(mut self, mode: GroupMode, groups: &[&[Competition]]) -> Self {
+        self.params.competitions = Some(encode_groups(groups, |c| c.competition_code().to_owned()));
+        self.params.competitions_mode = Some(mode.code());
         self
     }
 
@@ -96,8 +170,30 @@ impl SearchParamsBuilder {
         self
     }
 
+    pub fn all_clubs_played_for(mut self, values: Vec<&str>) -> Self {
+        self.params.clubs_played_for_mode = Some("all".into());
+        self.clubs_played_for(values)
+    }
+
+    pub fn club_groups(mut self, mode: GroupMode, groups: &[&[i32]]) -> Self {
+        self.params.clubs_played_for = Some(encode_groups(groups, i32::to_string));
+        self.params.clubs_played_for_mode = Some(mode.code());
+        self
+    }
+
     pub fn clubs_played_for(mut self, clubs_played_for: Vec<&str>) -> Self {
         self.params.clubs_played_for = Some(clubs_played_for.join(","));
+        self
+    }
+
+    pub fn all_clubs_played_against(mut self, values: &str) -> Self {
+        self.params.clubs_played_against_mode = Some("all".into());
+        self.clubs_played_against(values)
+    }
+
+    pub fn opponent_groups(mut self, mode: GroupMode, groups: &[&[i32]]) -> Self {
+        self.params.clubs_played_against = Some(encode_groups(groups, i32::to_string));
+        self.params.clubs_played_against_mode = Some(mode.code());
         self
     }
 
@@ -235,53 +331,25 @@ pub fn get_code_from_sub_position(sub_position: &PlayerSubPosition) -> &'static 
     }
 }
 
-impl Clone for SearchParamsBuilder {
-    fn clone(&self) -> Self {
-        Self {
-            params: SearchParams {
-                page: self.params.page,
-                limit: self.params.limit,
-                seasons: self.params.seasons.clone(),
-                competitions: self.params.competitions.clone(),
-                positions: self.params.positions.clone(),
-                minute_played_from: self.params.minute_played_from,
-                minute_played_to: self.params.minute_played_to,
-                minimum_age: self.params.minimum_age,
-                maximum_age: self.params.maximum_age,
-                minimum_height: self.params.minimum_height,
-                maximum_height: self.params.maximum_height,
-                names: self.params.names.clone(),
-                countries: self.params.countries.clone(),
-                clubs_played_for: self.params.clubs_played_for.clone(),
-                clubs_played_against: self.params.clubs_played_against.clone(),
-                subs_only: self.params.subs_only,
-                earliest_sub_on_time: self.params.earliest_sub_on_time,
-                latest_sub_on_time: self.params.latest_sub_on_time,
-                penalty: self.params.penalty.clone(),
-                home_or_away: self.params.home_or_away.clone(),
-                scope: self.params.scope.clone(),
-                sort: self.params.sort.clone(),
-                direction: self.params.direction.clone(),
-                maximum_appearances: self.params.maximum_appearances,
-                minimum_appearances: self.params.minimum_appearances,
-                minimum_goals: self.params.minimum_goals,
-                maximum_goals: self.params.maximum_goals,
-                minimum_assists: self.params.minimum_assists,
-                maximum_assists: self.params.maximum_assists,
-                minimum_goals_and_assists: self.params.minimum_goals_and_assists,
-                maximum_goals_and_assists: self.params.maximum_goals_and_assists,
-                minimum_yellow_cards: self.params.minimum_yellow_cards,
-                maximum_yellow_cards: self.params.maximum_yellow_cards,
-                minimum_red_cards: self.params.minimum_red_cards,
-                maximum_red_cards: self.params.maximum_red_cards,
-            },
-        }
-    }
-}
-
 impl SearchParamsBuilder {
     /// Reuse a named filter set in a parameterized case; only explicitly set fields override.
     pub fn with_filters(mut self, filters: &Self) -> Self {
+        if filters.params.stat_per.is_some() {
+            self.params.stat_per = filters.params.stat_per.clone();
+        }
+        if filters.params.seasons_mode.is_some() {
+            self.params.seasons_mode = filters.params.seasons_mode.clone();
+        }
+        if filters.params.competitions_mode.is_some() {
+            self.params.competitions_mode = filters.params.competitions_mode.clone();
+        }
+        if filters.params.clubs_played_for_mode.is_some() {
+            self.params.clubs_played_for_mode = filters.params.clubs_played_for_mode.clone();
+        }
+        if filters.params.clubs_played_against_mode.is_some() {
+            self.params.clubs_played_against_mode =
+                filters.params.clubs_played_against_mode.clone();
+        }
         if filters.params.page.is_some() {
             self.params.page = filters.params.page;
         }
