@@ -104,13 +104,17 @@
 }
 
 .modal-panel {
+    --modal-gap: 16px;
+    --modal-top: max(var(--modal-gap), env(safe-area-inset-top, 0px));
+    --modal-bottom: max(var(--modal-gap), env(safe-area-inset-bottom, 0px));
     position: fixed;
     z-index: 901;
-    inset: 16px;
+    inset: var(--modal-top) var(--modal-gap) var(--modal-bottom);
     max-width: 1600px;
     margin: auto;
     height: fit-content;
-    max-height: calc(100vh - 32px);
+    max-height: calc(100% - var(--modal-top) - var(--modal-bottom));
+    max-height: calc(100dvh - var(--modal-top) - var(--modal-bottom));
     overflow-y: auto;
     background-color: var(--color-surface);
     border: 1px solid var(--color-border);
@@ -184,9 +188,12 @@
     }
 
     .modal-panel {
-        inset: 12px;
-        max-height: calc(100vh - 24px);
+        --modal-gap: 12px;
         padding: 16px 12px 20px;
+    }
+
+    .modal-header {
+        top: -16px;
     }
 }
 
