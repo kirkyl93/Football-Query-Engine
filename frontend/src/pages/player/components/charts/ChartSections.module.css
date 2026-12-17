@@ -115,7 +115,9 @@
     height: fit-content;
     max-height: calc(100% - var(--modal-top) - var(--modal-bottom));
     max-height: calc(100dvh - var(--modal-top) - var(--modal-bottom));
-    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     background-color: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: 12px;
@@ -125,8 +127,7 @@
 }
 
 .modal-header {
-    position: sticky;
-    top: -20px;
+    flex: none;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -135,7 +136,6 @@
     margin-bottom: 12px;
     background-color: var(--color-surface);
     border-bottom: 1px solid var(--color-border);
-    z-index: 2;
 }
 
 .modal-title {
@@ -147,6 +147,8 @@
 
 .modal-body {
     min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .mini-expand {
@@ -191,11 +193,20 @@
         --modal-gap: 12px;
         padding: 16px 12px 20px;
     }
-
-    .modal-header {
-        top: -16px;
-    }
 }
 
-.modal-heading { flex: 1; min-width: 0; }
-.modal-subtitle { margin-top: 8px; }
+.modal-heading {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    max-height: 45vh;
+    max-height: 45dvh;
+    overflow-wrap: anywhere;
+}
+
+/* Long filter summaries can scroll without moving the title or Close button. */
+.modal-subtitle {
+    margin-top: 8px;
+    overflow-y: auto;
+}
